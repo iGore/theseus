@@ -1,0 +1,71 @@
+{
+  "class-01@1": {
+    "licenses": "Undefined"
+  },
+  "class-02@1": {
+    "licenses": "MIT*"
+  },
+  "class-03@1": {
+    "licenses": "GPL-1.0*"
+  },
+  "class-04@1": {
+    "licenses": "GPL-2.0*"
+  },
+  "class-05@1": {
+    "licenses": "GPL-3.0*"
+  },
+  "class-06@1": {
+    "licenses": "LGPL-2.0*"
+  },
+  "class-07@1": {
+    "licenses": "LGPL-2.1*"
+  },
+  "class-08@1": {
+    "licenses": "LGPL-3.0*"
+  },
+  "class-09@1": {
+    "licenses": "BSD*"
+  },
+  "class-10@1": {
+    "licenses": "BSD-Source-Code*"
+  },
+  "class-11@1": {
+    "licenses": "Apache*"
+  },
+  "class-12@1": {
+    "licenses": "WTFPL*"
+  },
+  "class-13@1": {
+    "licenses": "ISC*"
+  },
+  "class-14@1": {
+    "licenses": "CC0-1.0*"
+  },
+  "class-15@1": {
+    "licenses": "Public Domain"
+  },
+  "class-16@1": {
+    "licenses": "Custom: http://example.com/foo"
+  },
+  "class-17@1": {
+    "licenses": "Custom: LICENSE.md"
+  },
+  "class-18@1": {
+    "licenses": "UNKNOWN"
+  },
+  "class-19@1": {
+    "licenses": "MIT"
+  },
+  "class-20@1": {
+    "licenses": "BSD-2-Clause"
+  },
+  "class-21@1": {
+    "licenses": "(GPL-2.0+ WITH Bison-exception-2.2)"
+  },
+  "class-22@1": {
+    "licenses": "LGPL-2.0 OR (ISC AND BSD-3-Clause+)"
+  },
+  "class-23@1": {
+    "licenses": "Apache-2.0 OR ISC OR MIT"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "color": false,
+  "csv": true,
+  "customFormat": {
+    "licenseText": "projected-text",
+    "copyright": false
+  }
+}

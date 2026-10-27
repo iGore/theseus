@@ -1,0 +1,8 @@
+{
+  "probe-license-text@1.0.0": {
+    "licenses": "MIT",
+    "licenseText": "'A' B C",
+    "path": "<ROOT>",
+    "licenseFile": "<ROOT>/LICENSE"
+  }
+}

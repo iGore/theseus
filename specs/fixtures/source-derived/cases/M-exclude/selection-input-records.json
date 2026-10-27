@@ -1,0 +1,15 @@
+{
+  "alpha@1.0.0": {
+    "licenses": "MIT"
+  },
+  "guess@1.0.0": {
+    "licenses": "ISC*"
+  },
+  "private@1.0.0": {
+    "licenses": "UNLICENSED",
+    "private": true
+  },
+  "void@1.0.0": {
+    "licenses": "UNKNOWN"
+  }
+}

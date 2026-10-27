@@ -1,0 +1,12 @@
+{
+  "sourceCommit": "de6e9a42513aa38a58efc6b202ee5281ed61f486",
+  "provenance": "committed test expected literals; not executed observations",
+  "cases": [
+    {"id":"G-002", "source":"tests/test.js:38-39", "scope":"split LF first two lines", "expected":["\"module name\",\"license\",\"repository\"", "\"abbrev@1.0.9\",\"ISC\",\"https://github.com/isaacs/abbrev-js\""]},
+    {"id":"G-003", "source":"tests/test.js:78-79", "scope":"split LF first two lines", "expected":["\"module name\",\"name\",\"description\",\"pewpew\"", "\"abbrev@1.0.9\",\"abbrev\",\"Like ruby's abbrev module, but in js\",\"<<Should Never be set>>\""]},
+    {"id":"G-004", "source":"tests/test.js:90-91", "scope":"split LF first two lines", "expected":["\"component\",\"module name\",\"name\",\"description\",\"pewpew\"", "\"main-module\",\"abbrev@1.0.9\",\"abbrev\",\"Like ruby's abbrev module, but in js\",\"<<Should Never be set>>\""]},
+    {"id":"G-005-default", "source":"tests/test.js:43", "scope":"split LF first line", "expected":["[abbrev@1.0.9](https://github.com/isaacs/abbrev-js) - ISC"]},
+    {"id":"G-005-custom", "source":"tests/test.js:103", "scope":"split LF first line", "expected":[" - **[abbrev@1.0.9](https://github.com/isaacs/abbrev-js)**"]},
+    {"id":"G-006-missing", "source":"tests/test.js:638-645", "scope":"substring in asCSV({foo:{}})", "expected":["\"foo\",\"\",\"\""]}
+  ]
+}

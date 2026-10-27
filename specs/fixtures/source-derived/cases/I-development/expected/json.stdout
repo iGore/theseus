@@ -1,0 +1,11 @@
+{
+  "app@1.0.0": {
+    "licenses": "MIT",
+    "path": "<ROOT>"
+  },
+  "extra@1.0.0": {
+    "licenses": "GPL-2.0",
+    "path": "<ROOT>/node_modules/extra"
+  }
+}
+

@@ -1,0 +1,6 @@
+└─ file@1.0.0
+   ├─ licenses: MIT
+   ├─ path: <ROOT>/pkg
+   ├─ licenseFile: pkg/LICENSE
+   └─ noticeFile: pkg/NOTICE
+

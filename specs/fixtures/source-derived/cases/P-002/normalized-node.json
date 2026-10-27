@@ -1,0 +1,12 @@
+{
+  "name": "probe-url",
+  "version": "1.0.0",
+  "path": "<ROOT>",
+  "license": "MIT",
+  "url": {
+    "web": "https://first.example"
+  },
+  "author": {
+    "url": "https://author.example"
+  }
+}

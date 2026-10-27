@@ -1,0 +1,13 @@
+{
+  "id": "D-missing-export",
+  "provenance": "source-derived compatibility expectation; NOT executed/authenticated source output",
+  "argv": [
+    "--files",
+    "<DEST>"
+  ],
+  "seam": "policy/export on alpha@1.0.0 record licenses=MIT; no licenseFile",
+  "expectedStatus": 0,
+  "stdout": "stdout",
+  "stderr": "stderr",
+  "source": "bin/license-checker:17-63; lib/index.js:426-452,610-627"
+}

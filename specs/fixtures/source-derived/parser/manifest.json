@@ -1,0 +1,82 @@
+{
+  "provenance": "source-derived compatibility expectation; NOT executed/authenticated source output",
+  "source": "lib/args.js:65-91",
+  "cases": [
+    {
+      "id": "defaults",
+      "argv": [
+        "--no-color"
+      ],
+      "cwd": "<ROOT>",
+      "expected": {
+        "color": false,
+        "start": "<ROOT>",
+        "relativeLicensePath": false,
+        "direct": "<Infinity>"
+      }
+    },
+    {
+      "id": "direct",
+      "argv": [
+        "--no-color",
+        "--direct"
+      ],
+      "cwd": "<ROOT>",
+      "expected": {
+        "color": false,
+        "direct": 0,
+        "start": "<ROOT>",
+        "relativeLicensePath": false
+      }
+    },
+    {
+      "id": "structured-color",
+      "argv": [
+        "--color",
+        "--json"
+      ],
+      "cwd": "<ROOT>",
+      "expected": {
+        "color": false,
+        "json": true,
+        "start": "<ROOT>",
+        "relativeLicensePath": false,
+        "direct": "<Infinity>"
+      }
+    },
+    {
+      "id": "paths",
+      "argv": [
+        "--no-color",
+        "--start",
+        "relative-start",
+        "--out",
+        "nested/report",
+        "--relativeLicensePath"
+      ],
+      "cwd": "<ROOT>",
+      "expected": {
+        "color": false,
+        "start": "relative-start",
+        "out": "<ROOT>/nested/report",
+        "relativeLicensePath": true,
+        "direct": "<Infinity>"
+      }
+    },
+    {
+      "id": "repeated-defaults",
+      "inputOptions": {
+        "color": false,
+        "start": "<ROOT>",
+        "direct": 0
+      },
+      "expected": {
+        "color": false,
+        "start": "<ROOT>",
+        "direct": "<Infinity>",
+        "relativeLicensePath": false
+      }
+    }
+  ],
+  "comparison": "typed field assertions, exact option presence; <Infinity> means positive infinity internal depth, not literal CLI string"
+}

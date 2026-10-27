@@ -1,0 +1,5 @@
+└─ probe-private@1.0.0
+   ├─ licenses: UNLICENSED
+   ├─ private: true
+   ├─ dependencyPath: <ROOT>
+   └─ path: <ROOT>

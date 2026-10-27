@@ -1,0 +1,7 @@
+{
+  "probe-custom@1.0.0": {
+    "licenses": "ISC*",
+    "path": "<ROOT>",
+    "licenseFile": "<ROOT>/LICENSE"
+  }
+}

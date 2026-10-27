@@ -1,0 +1,10 @@
+├─ app@1.0.0
+│  ├─ licenses: MIT
+│  └─ path: <ROOT>
+├─ dep@1.0.0
+│  ├─ licenses: ISC
+│  └─ path: <ROOT>/node_modules/dep
+└─ extra@1.0.0
+   ├─ licenses: GPL-2.0
+   └─ path: <ROOT>/node_modules/extra
+

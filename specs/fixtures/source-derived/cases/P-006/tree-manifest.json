@@ -1,0 +1,10 @@
+{
+  "root": "<ROOT>",
+  "entries": [
+    {
+      "path": "NOTICE",
+      "type": "regular",
+      "contentFile": "input-tree/NOTICE"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "root": "<ROOT>",
+  "entries": [
+    {
+      "path": "README.md",
+      "type": "regular",
+      "contentFile": "input-tree/README.md"
+    }
+  ]
+}

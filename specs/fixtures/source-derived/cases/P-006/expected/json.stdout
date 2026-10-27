@@ -1,0 +1,9 @@
+{
+  "probe-notice@1.0.0": {
+    "licenses": "UNLICENSED",
+    "private": "yes",
+    "path": "<ROOT>",
+    "noticeFile": "<ROOT>/NOTICE"
+  }
+}
+

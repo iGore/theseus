@@ -1,181 +1,58 @@
 package render
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
-	"theseus-target/license-checker/internal/cli"
-	"theseus-target/license-checker/internal/ordered"
+	"theseus.local/licensechecker/model"
 )
 
-func Format(m *ordered.Map, opts cli.Options) (string, error) {
-	if opts.JSON {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(m); err != nil {
-			return "", err
-		}
-		return b.String(), nil
-	}
-	if opts.CSV {
-		return CSV(m, opts.CustomFormat, opts.CSVComponentPrefix), nil
-	}
-	if opts.Markdown {
-		return Markdown(m, opts.CustomFormat) + "\n", nil
-	}
-	if opts.Summary {
-		return Summary(m), nil
-	}
-	return Tree(m), nil
+// Styler is the renderer-owned application color contract.
+type Styler interface {
+	Blue(string) string
+	Dim(string) string
+	Green(string) string
 }
-func Emit(m *ordered.Map, formatted string, opts cli.Options, stdout, stderr io.Writer) error {
-	if opts.Files != "" {
-		return Files(m, opts.Files, stderr)
+
+// Renderer performs CLI mutation then dispatch, never writes output.
+type Renderer struct{ s Styler }
+
+// New binds an invocation-local styler; nil means globally disabled styling.
+func New(s Styler) *Renderer { return &Renderer{s} }
+
+// Format mutates the same records object before selecting the first truthy mode.
+func (r *Renderer) Format(records *model.Object, o RenderOptions) (string, error) {
+	if records == nil {
+		return "", &model.Fault{Kind: "Type", Stage: "render", Operation: "Format", Message: "missing records"}
 	}
-	if opts.Out != "" {
-		if err := os.MkdirAll(filepath.Dir(opts.Out), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(opts.Out, []byte(formatted), 0644)
-	}
-	_, err := fmt.Fprintln(stdout, formatted)
-	return err
-}
-func q(s string) string { return strconv.Quote(s) }
-func CSV(m *ordered.Map, fields []cli.Field, prefix string) string {
-	lines := []string{}
-	hdr := []string{}
-	if prefix != "" {
-		hdr = append(hdr, "component")
-	}
-	hdr = append(hdr, "module name")
-	if len(fields) == 0 {
-		hdr = append(hdr, "license", "repository")
-	} else {
-		for _, f := range fields {
-			hdr = append(hdr, f.Key)
-		}
-	}
-	lines = append(lines, quoteRow(hdr))
-	for _, k := range m.Keys() {
-		r, _ := m.Get(k)
-		row := []string{}
-		if prefix != "" {
-			row = append(row, prefix)
-		}
-		row = append(row, k)
-		if len(fields) == 0 {
-			row = append(row, r.String("licenses"), r.String("repository"))
-		} else {
-			for _, f := range fields {
-				row = append(row, fmt.Sprint(value(r, f.Key)))
+	if model.Truthy(o.Color) && !model.Truthy(o.Out) && !model.Truthy(o.JSON) && !model.Truthy(o.CSV) && !model.Truthy(o.Markdown) {
+		for _, k := range records.Keys() {
+			parts := strings.Split(k, "@")
+			name := parts[0]
+			version := "undefined"
+			if len(parts) > 1 {
+				version = parts[1]
 			}
-		}
-		lines = append(lines, quoteRow(row))
-	}
-	return strings.Join(lines, "\n")
-}
-func value(r *ordered.Record, k string) any { v, _ := r.Get(k); return v }
-func quoteRow(row []string) string {
-	qd := make([]string, len(row))
-	for i, s := range row {
-		qd[i] = q(s)
-	}
-	return strings.Join(qd, ",")
-}
-func Markdown(m *ordered.Map, fields []cli.Field) string {
-	var lines []string
-	for _, k := range m.Keys() {
-		r, _ := m.Get(k)
-		repo := r.String("repository")
-		if len(fields) == 0 {
-			lines = append(lines, fmt.Sprintf("[%s](%s) - %s", k, repo, r.String("licenses")))
-		} else {
-			lines = append(lines, fmt.Sprintf(" - **[%s](%s)**", k, repo))
-			for _, f := range fields {
-				lines = append(lines, fmt.Sprintf("    - %s: %v", f.Key, value(r, f.Key)))
+			at := "@"
+			if r.s != nil {
+				name = r.s.Blue(name)
+				at = r.s.Dim(at)
+				version = r.s.Green(version)
 			}
+			records.OrdinarySet(name+at+version, records.OrdinaryGet(k))
+			records.Delete(k)
 		}
 	}
-	return strings.Join(lines, "\n")
-}
-func Tree(m *ordered.Map) string {
-	var b strings.Builder
-	keys := m.Keys()
-	for i, k := range keys {
-		last := i == len(keys)-1
-		pref := "├─ "
-		child := "│  "
-		if last {
-			pref = "└─ "
-			child = "   "
-		}
-		b.WriteString(pref + k + "\n")
-		r, _ := m.Get(k)
-		rks := r.Keys()
-		for j, f := range rks {
-			lp := "├─ "
-			if j == len(rks)-1 {
-				lp = "└─ "
-			}
-			b.WriteString(child + lp + f + ": " + fmt.Sprint(value(r, f)))
-			if !(i == len(keys)-1 && j == len(rks)-1) {
-				b.WriteByte('\n')
-			}
-		}
+	switch {
+	case model.Truthy(o.JSON):
+		s, e := EncodeJSON(model.ObjectValue(records), "  ")
+		return s + "\n", e
+	case model.Truthy(o.CSV):
+		return AsCSV(records, o.CustomFormat, o.CSVComponentPrefix)
+	case model.Truthy(o.Markdown):
+		s, e := AsMarkdown(records, o.CustomFormat)
+		return s + "\n", e
+	case model.Truthy(o.Summary):
+		return AsSummary(records)
+	default:
+		return AsTree(records)
 	}
-	return b.String()
-}
-func Summary(m *ordered.Map) string {
-	counts := map[string]int{}
-	for _, k := range m.Keys() {
-		r, _ := m.Get(k)
-		counts[r.String("licenses")]++
-	}
-	type p struct {
-		lic string
-		c   int
-	}
-	var ps []p
-	for l, c := range counts {
-		ps = append(ps, p{l, c})
-	}
-	sort.SliceStable(ps, func(i, j int) bool { return ps[i].c > ps[j].c })
-	om := ordered.NewMap()
-	for _, x := range ps {
-		r := ordered.NewRecord()
-		r.Set("count", x.c)
-		om.Set(x.lic, r)
-	}
-	return Tree(om)
-}
-func Files(m *ordered.Map, outDir string, stderr io.Writer) error {
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return err
-	}
-	for _, k := range m.Keys() {
-		r, _ := m.Get(k)
-		lf := r.String("licenseFile")
-		b, err := os.ReadFile(lf)
-		if lf == "" || err != nil {
-			fmt.Fprintln(stderr, "no license file found for: "+k)
-			continue
-		}
-		dest := filepath.Join(outDir, k+"-LICENSE.txt")
-		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(dest, b, 0644); err != nil {
-			return err
-		}
-	}
-	return nil
 }

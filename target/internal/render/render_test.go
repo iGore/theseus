@@ -1,303 +1,143 @@
 package render
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"theseus-target/license-checker/internal/cli"
-	"theseus-target/license-checker/internal/npmgraph"
-	"theseus-target/license-checker/internal/ordered"
-	"theseus-target/license-checker/internal/policy"
-	"theseus-target/license-checker/internal/records"
+	"theseus.local/licensechecker/internal/style"
+	"theseus.local/licensechecker/model"
 )
 
-func abbrevMap() *ordered.Map {
-	m := ordered.NewMap()
-	r := ordered.NewRecord()
-	r.Set("licenses", "ISC")
-	r.Set("repository", "https://github.com/isaacs/abbrev-js")
-	r.Set("name", "abbrev")
-	r.Set("description", "Like ruby's abbrev module, but in js")
-	r.Set("pewpew", "<<Should Never be set>>")
-	m.Set("abbrev@1.0.9", r)
-	return m
-}
-func goldenBytes(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", name))
-	if err != nil {
-		t.Fatal(err)
+func TestEmptyBoundaries(t *testing.T) {
+	for _, tt := range []struct{ mode, want string }{{"tree", ""}, {"json", "{}\n"}, {"csv", "\"module name\",\"license\",\"repository\""}, {"markdown", "\n"}, {"summary", ""}} {
+		o := RenderOptions{}
+		setMode(&o, tt.mode)
+		s, e := New(nil).Format(model.NewObject(), o)
+		if e != nil || s != tt.want {
+			t.Errorf("%s %q %v", tt.mode, s, e)
+		}
 	}
-	return b
-}
-
-func golden(t *testing.T, name string) string { return string(goldenBytes(t, name)) }
-func fields() []cli.Field                     { return []cli.Field{{Key: "name"}, {Key: "description"}, {Key: "pewpew"}} }
-
-func TestGoldenRenderSnippets(t *testing.T) {
-	tests := []struct{ name, got, file string }{
-		{"csv default", CSV(abbrevMap(), nil, ""), "csv_default.golden"},
-		{"csv custom", CSV(abbrevMap(), fields(), ""), "csv_custom.golden"},
-		{"csv component", CSV(abbrevMap(), fields(), "main-module"), "csv_component.golden"},
-		{"markdown default", Markdown(abbrevMap(), nil), "markdown_default.golden"},
-		{"markdown custom", Markdown(abbrevMap(), fields()), "markdown_custom_row.golden"},
+	o := RenderOptions{JSON: model.String("yes"), CSV: model.Bool(true), Markdown: model.Bool(true), Summary: model.Bool(true)}
+	s, e := New(nil).Format(model.NewObject(), o)
+	if e != nil || s != "{}\n" {
+		t.Fatalf("priority %q %v", s, e)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if !bytes.Equal([]byte(tt.got), goldenBytes(t, tt.file)) {
-				t.Fatalf("%s mismatch\ngot  %q\nwant %q", tt.name, tt.got, golden(t, tt.file))
+}
+func TestKeyMutation(t *testing.T) {
+	for _, tt := range []struct{ key, want string }{{"pkg@1", ""}, {"@scope/name@1", "@scope/name"}, {"name", "name@undefined"}, {"a@", ""}} {
+		r := model.NewObject()
+		record := model.ObjectValue(model.NewObject())
+		r.Set(tt.key, record)
+		_, e := New(nil).Format(r, RenderOptions{Color: model.Bool(true)})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if tt.want == "" {
+			if len(r.Keys()) != 0 {
+				t.Fatal(r.Keys())
 			}
-		})
+		} else if len(r.Keys()) != 1 || r.Keys()[0] != tt.want || !model.StrictEqual(r.Get(tt.want), record) {
+			t.Fatal(r.Keys())
+		}
+	}
+	r := model.NewObject()
+	r.Set("a@1", model.ObjectValue(model.NewObject()))
+	s := style.New(style.Profile{Enabled: true, Level: 1})
+	_, e := New(s).Format(r, RenderOptions{Color: model.Bool(true)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	want := s.Blue("a") + s.Dim("@") + s.Green("1")
+	if len(r.Keys()) != 1 || r.Keys()[0] != want {
+		t.Fatal(r.Keys())
+	}
+	for _, mode := range []string{"json", "csv", "markdown"} {
+		r = model.NewObject()
+		r.Set("a@1", model.ObjectValue(model.NewObject()))
+		o := RenderOptions{Color: model.Bool(true)}
+		setMode(&o, mode)
+		if _, e := New(nil).Format(r, o); e != nil {
+			t.Fatal(e)
+		}
+		if len(r.Keys()) != 1 {
+			t.Fatal("suppression", mode)
+		}
+	}
+	r = model.NewObject()
+	r.Set("pkg@1", model.ObjectValue(model.NewObject()))
+	if _, e = New(nil).Format(r, RenderOptions{Color: model.Bool(true), Summary: model.Bool(true)}); e != nil || len(r.Keys()) != 0 {
+		t.Fatal("summary suppressed mutation", e)
 	}
 }
-
-func TestTreeGoldenSnippets(t *testing.T) {
-	m := ordered.NewMap()
-	for _, x := range []struct{ k, repo, lic string }{{"cli@0.4.3", "http://github.com/chriso/cli", "MIT"}, {"glob@3.1.14", "https://github.com/isaacs/node-glob", "UNKNOWN"}, {"yui-lint@0.1.1", "http://github.com/yui/yui-lint", "BSD"}} {
-		r := ordered.NewRecord()
-		if x.k == "yui-lint@0.1.1" {
-			r.Set("licenses", x.lic)
-			r.Set("repository", x.repo)
-		} else {
-			r.Set("repository", x.repo)
-			r.Set("licenses", x.lic)
-		}
-		m.Set(x.k, r)
+func TestTreeIdentity(t *testing.T) {
+	r := model.NewObject()
+	r.Set("apples", model.String("gala"))
+	r.Set("oranges", model.String("mandarin"))
+	s, e := AsTree(r)
+	if e != nil || s != "├─ apples: gala\n└─ oranges: mandarin\n" {
+		t.Fatalf("%q %v", s, e)
 	}
-	if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "tree_excerpt.golden")) {
-		t.Fatalf("tree mismatch\n%s", got)
-	}
-
-	guessed := ordered.NewMap()
-	r := ordered.NewRecord()
-	r.Set("repository", "https://github.com/visionmedia/debug")
-	r.Set("licenses", "MIT*")
-	guessed.Set("debug@2.0.0", r)
-	if got := Tree(guessed); !bytes.Equal([]byte(got), goldenBytes(t, "guessed_tree.golden")) {
-		t.Fatalf("guessed tree mismatch\ngot  %q\nwant %q", got, golden(t, "guessed_tree.golden"))
+	r = model.NewObject()
+	child := model.NewObject()
+	child.Set("", model.Null())
+	child.Set("fn", model.FunctionValue(model.NewFunction("fn", "function fn() {}")))
+	r.Set("a", model.ObjectValue(child))
+	r.Set("b", model.ObjectValue(child))
+	child.Set("parent", model.ObjectValue(r))
+	s, e = AsTree(r)
+	if e != nil || strings.Count(s, "(circular ref.)") != 2 || !strings.Contains(s, "├──┐\n") || !strings.Contains(s, "fn: function fn() {}") {
+		t.Fatalf("%q %v", s, e)
 	}
 }
-
-func TestGoldenStructuredModesAndSideEffects(t *testing.T) {
-	formatTests := []struct {
-		name string
-		opts cli.Options
-		file string
-	}{
-		{"json", cli.Options{JSON: true}, "json_default.golden"},
-		{"csv", cli.Options{CSV: true}, "csv_default.golden"},
-		{"csv component prefix", cli.Options{CSV: true, CustomFormat: fields(), CSVComponentPrefix: "main-module"}, "csv_component.golden"},
-		{"markdown", cli.Options{Markdown: true}, "markdown_cli.golden"},
+func TestCustomHelpers(t *testing.T) {
+	r := model.NewObject()
+	v := model.NewObject()
+	v.Set("licenses", model.ArrayValue(model.NewArray(model.String("MIT"), model.String("ISC"))))
+	v.Set("nullable", model.Null())
+	r.Set("foo", model.ObjectValue(v))
+	format := model.NewObject()
+	format.Set("name", model.Bool(false))
+	s, e := AsCSV(r, model.ObjectValue(format), model.Undefined())
+	if e != nil || s != "\"module name\",\"name\"\n\"foo\",\"undefined\"" {
+		t.Fatalf("%q %v", s, e)
 	}
-	for _, tt := range formatTests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := Format(abbrevMap(), tt.opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal([]byte(got), goldenBytes(t, tt.file)) {
-				t.Fatalf("format mismatch\ngot  %q\nwant %q", got, golden(t, tt.file))
-			}
-		})
+	s, e = AsMarkdown(r, model.ObjectValue(format))
+	if e != nil || s != " - **[foo](undefined)**\n    - name: undefined" {
+		t.Fatalf("%q %v", s, e)
 	}
-
-	t.Run("summary", func(t *testing.T) {
-		m := ordered.NewMap()
-		for _, x := range []struct{ k, lic string }{{"a@1.0.0", "MIT"}, {"b@1.0.0", "MIT"}, {"c@1.0.0", "ISC"}} {
-			r := ordered.NewRecord()
-			r.Set("licenses", x.lic)
-			m.Set(x.k, r)
+	for _, f := range []model.Value{model.String("ab"), model.ArrayValue(model.NewArray(model.Bool(false))), model.Bool(true), model.Number(1), model.ObjectValue(model.NewObject())} {
+		if _, e = AsCSV(r, f, model.String("component")); e != nil {
+			t.Fatal(e)
 		}
-		if got := Summary(m); !bytes.Equal([]byte(got), goldenBytes(t, "summary_counts.golden")) {
-			t.Fatalf("summary mismatch\ngot  %q\nwant %q", got, golden(t, "summary_counts.golden"))
+		if _, e = AsMarkdown(r, f); e != nil {
+			t.Fatal(e)
 		}
-	})
-
-	t.Run("out writes raw bytes and no stdout", func(t *testing.T) {
-		tmp := t.TempDir()
-		out := filepath.Join(tmp, "licenses.csv")
-		var stdout, stderr strings.Builder
-		formatted := CSV(abbrevMap(), nil, "")
-		if err := Emit(abbrevMap(), formatted, cli.Options{Out: out}, &stdout, &stderr); err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(b, goldenBytes(t, "out_csv_file.golden")) {
-			t.Fatalf("out file mismatch\ngot  %q\nwant %q", string(b), golden(t, "out_csv_file.golden"))
-		}
-		if !bytes.Equal([]byte(stdout.String()), goldenBytes(t, "empty_stdout.golden")) {
-			t.Fatalf("stdout mismatch %q", stdout.String())
-		}
-	})
-
-	t.Run("stdout adds line ending to csv and markdown formatted bytes", func(t *testing.T) {
-		for _, tt := range []struct {
-			name      string
-			formatted string
-			file      string
-		}{
-			{"csv stdout", CSV(abbrevMap(), nil, ""), "csv_stdout.golden"},
-			{"markdown stdout", Markdown(abbrevMap(), nil) + "\n", "markdown_stdout.golden"},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				var stdout, stderr strings.Builder
-				if err := Emit(abbrevMap(), tt.formatted, cli.Options{}, &stdout, &stderr); err != nil {
-					t.Fatal(err)
-				}
-				if !bytes.Equal([]byte(stdout.String()), goldenBytes(t, tt.file)) {
-					t.Fatalf("stdout mismatch\ngot  %q\nwant %q", stdout.String(), golden(t, tt.file))
-				}
-			})
-		}
-	})
+	}
+	format.Set("licenses", model.Bool(true))
+	format.Set("nullable", model.Bool(true))
+	s, e = AsCSV(r, model.ObjectValue(format), model.Undefined())
+	if e != nil || !strings.Contains(s, "\"undefined\",\"MIT,ISC\",\"null\"") {
+		t.Fatalf("%q %v", s, e)
+	}
 }
-
-func TestGoldenConformanceRowsFromSourceContracts(t *testing.T) {
-	t.Run("production prunes extraneous", func(t *testing.T) {
-		m := records.Flatten(graphFixture(), cli.Options{Production: true, Start: "/fixture/root"})
-		if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "production_tree.golden")) {
-			t.Fatalf("production mismatch\ngot  %q\nwant %q", got, golden(t, "production_tree.golden"))
-		}
-	})
-	t.Run("development keeps extraneous dependency", func(t *testing.T) {
-		m := records.Flatten(graphFixture(), cli.Options{Development: true, Start: "/fixture/root"})
-		if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "development_tree.golden")) {
-			t.Fatalf("development mismatch\ngot  %q\nwant %q", got, golden(t, "development_tree.golden"))
-		}
-	})
-	t.Run("start path propagates into output", func(t *testing.T) {
-		m := records.Flatten(&npmgraph.Node{Name: "abbrev", Version: "1.0.9", License: "ISC", Path: "/workspace/project/node_modules/abbrev"}, cli.Options{Start: "/workspace/project"})
-		if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "start_path_tree.golden")) {
-			t.Fatalf("start mismatch\ngot  %q\nwant %q", got, golden(t, "start_path_tree.golden"))
-		}
-	})
-	t.Run("unknown rewrites guessed and includes dependencyPath", func(t *testing.T) {
-		m := records.Flatten(&npmgraph.Node{Name: "debug", Version: "2.0.0", License: "Permission is hereby granted, free of charge, to any", Path: "/workspace/project/node_modules/debug"}, cli.Options{Unknown: true, Start: "/workspace/project"})
-		if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "unknown_dependency_path_tree.golden")) {
-			t.Fatalf("unknown mismatch\ngot  %q\nwant %q", got, golden(t, "unknown_dependency_path_tree.golden"))
-		}
-	})
-	t.Run("direct depth zero provider contract output", func(t *testing.T) {
-		m := records.Flatten(&npmgraph.Node{Name: "root", Version: "1.0.0", License: "MIT", Path: "/fixture/root"}, cli.Options{Direct: 0, Start: "/fixture/root"})
-		if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, "direct_tree.golden")) {
-			t.Fatalf("direct mismatch\ngot  %q\nwant %q", got, golden(t, "direct_tree.golden"))
-		}
-	})
-	t.Run("policy filters render byte fixtures", func(t *testing.T) {
-		tests := []struct {
-			name string
-			opts cli.Options
-			file string
-		}{
-			{"onlyunknown", cli.Options{OnlyUnknown: true}, "onlyunknown_tree.golden"},
-			{"exclude", cli.Options{Exclude: "MIT,ISC"}, "exclude_tree.golden"},
-			{"packages", cli.Options{Packages: "abbrev@1.0.9"}, "packages_tree.golden"},
-			{"excludePackages", cli.Options{ExcludePackages: "abbrev@1.0.9;custom@1.0.0;mystery@1.0.0;private@1.0.0"}, "exclude_packages_tree.golden"},
-			{"excludePrivatePackages", cli.Options{ExcludePrivatePackages: true}, "exclude_private_empty_tree.golden"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				m, code := policy.Apply(policyFixture(), tt.opts, &strings.Builder{})
-				if code != 0 {
-					t.Fatalf("unexpected policy code %d", code)
-				}
-				if got := Tree(m); !bytes.Equal([]byte(got), goldenBytes(t, tt.file)) {
-					t.Fatalf("%s mismatch\ngot  %q\nwant %q", tt.name, got, golden(t, tt.file))
-				}
-			})
-		}
-	})
-	t.Run("onlyAllow stderr", func(t *testing.T) {
-		var stderr strings.Builder
-		_, code := policy.Apply(policyFixture(), cli.Options{OnlyAllow: "ISC"}, &stderr)
-		if code != 1 || !bytes.Equal([]byte(stderr.String()), goldenBytes(t, "onlyallow_violation_stderr.golden")) {
-			t.Fatalf("onlyAllow code=%d stderr=%q", code, stderr.String())
-		}
-	})
-	t.Run("failOn stderr", func(t *testing.T) {
-		var stderr strings.Builder
-		_, code := policy.Apply(policyFixture(), cli.Options{FailOn: "MIT*"}, &stderr)
-		if code != 1 || !bytes.Equal([]byte(stderr.String()), goldenBytes(t, "failon_violation_stderr.golden")) {
-			t.Fatalf("failOn code=%d stderr=%q", code, stderr.String())
-		}
-	})
-	t.Run("relativeLicensePath output", func(t *testing.T) {
-		root := t.TempDir()
-		pkg := filepath.Join(root, "node_modules", "pkg")
-		if err := os.MkdirAll(pkg, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(pkg, "LICENSE"), []byte("Permission is hereby granted, free of charge, to any"), 0644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(pkg, "NOTICE"), []byte("notice"), 0644); err != nil {
-			t.Fatal(err)
-		}
-		m := records.Flatten(&npmgraph.Node{Name: "pkg", Version: "1.0.0", Path: pkg}, cli.Options{Start: root, RelativeLicensePath: true})
-		got := strings.ReplaceAll(Tree(m), root, "/fixture/root")
-		if !bytes.Equal([]byte(got), goldenBytes(t, "relative_license_path_tree.golden")) {
-			t.Fatalf("relative path mismatch\ngot  %q\nwant %q", got, golden(t, "relative_license_path_tree.golden"))
-		}
-	})
-}
-
-func graphFixture() *npmgraph.Node {
-	return &npmgraph.Node{Root: true, Path: "/fixture/root", Dependencies: []*npmgraph.Node{
-		{Name: "prod", Version: "1.0.0", License: "MIT", Path: "/fixture/root/node_modules/prod"},
-		{Name: "dev", Version: "1.0.0", License: "ISC", Extraneous: true, Path: "/fixture/root/node_modules/dev"},
-	}}
-}
-
-func policyFixture() *ordered.Map {
-	m := ordered.NewMap()
-	for _, x := range []struct {
-		k       string
-		lic     string
-		private bool
-	}{
-		{"abbrev@1.0.9", "ISC", false},
-		{"debug@2.0.0", "MIT*", false},
-		{"custom@1.0.0", "MIT*", false},
-		{"mystery@1.0.0", "UNKNOWN", false},
-		{"private@1.0.0", "UNLICENSED", true},
-	} {
-		r := ordered.NewRecord()
-		r.Set("licenses", x.lic)
-		if x.private {
-			r.Set("private", true)
-		}
-		m.Set(x.k, r)
+func TestSummaryOrdinaryObjects(t *testing.T) {
+	r := model.NewObject()
+	for i, l := range []model.Value{model.String("MIT"), model.String("MIT"), model.String("ISC"), model.ArrayValue(model.NewArray(model.String("MIT"), model.String("ISC"))), model.String("")} {
+		o := model.NewObject()
+		o.Set("licenses", l)
+		r.Set(string(rune('a'+i)), model.ObjectValue(o))
 	}
-	return m
-}
-
-func TestFilesSideEffectAndWarning(t *testing.T) {
-	tmp := t.TempDir()
-	src := filepath.Join(tmp, "LICENSE")
-	if err := os.WriteFile(src, []byte("MIT text"), 0644); err != nil {
-		t.Fatal(err)
+	s, e := AsSummary(r)
+	if e != nil || s != "├─ MIT: 2\n├─ ISC: 1\n└─ MIT,ISC: 1\n" {
+		t.Fatalf("%q %v", s, e)
 	}
-	m := ordered.NewMap()
-	r := ordered.NewRecord()
-	r.Set("licenseFile", src)
-	m.Set("foo", r)
-	r2 := ordered.NewRecord()
-	m.Set("bar", r2)
-	var errb strings.Builder
-	out := filepath.Join(tmp, "out")
-	if err := Files(m, out, &errb); err != nil {
-		t.Fatal(err)
+	r = model.NewObject()
+	for _, key := range []string{"constructor", "toString", "hasOwnProperty", "__proto__", "2", "1"} {
+		o := model.NewObject()
+		o.Set("licenses", model.String(key))
+		r.Set(key, model.ObjectValue(o))
 	}
-	b, _ := os.ReadFile(filepath.Join(out, "foo-LICENSE.txt"))
-	if string(b) != "MIT text" {
-		t.Fatal("copy mismatch")
-	}
-	if !bytes.Equal([]byte(errb.String()), goldenBytes(t, "files_warning.golden")) {
-		t.Fatalf("warn %q", errb.String())
+	s, e = AsSummary(r)
+	if e != nil || strings.Contains(s, "__proto__") || !strings.Contains(s, "constructor: NaN") || !strings.HasPrefix(s, "├─ 1: 1\n├─ 2: 1\n") {
+		t.Fatalf("%q %v", s, e)
 	}
 }
