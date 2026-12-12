@@ -24,6 +24,8 @@ services:
       PYTHONUNBUFFERED: "1"
       # falkordb = eingebettetes FalkorDB Lite (Standard, kein externer Dienst nötig)
       DEFAULT_DATABASE: ${DEFAULT_DATABASE:-falkordb}
+      # CGC-Default ohne node_modules: installierte Abhängigkeiten von source/ mitindexieren
+      IGNORE_DIRS: "venv,.venv,env,.env,dist,build,target,out,.git,.idea,.vscode,__pycache__"
     command: index /workspace --force
     restart: "no"
 
@@ -41,6 +43,7 @@ services:
       - cgc-data:/home/cgc/.codegraphcontext
     environment:
       CGC_MODE: viz
+      IGNORE_DIRS: "venv,.venv,env,.env,dist,build,target,out,.git,.idea,.vscode,__pycache__"
     ports:
       - "8080:8080"
     profiles: ["viz"]

@@ -65,7 +65,9 @@ Each agent owns exactly the artifacts it produces. No agent may write another ag
 
 - `CodeGraphContext`: primary MCP for reconstruction work — repository structure, symbol lookup, callers/callees, call chains, and code-intelligence tasks over the indexed code graph
 - Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
-- `Context7`: primary MCP for target-stack planning and implementation — framework, package, library, and best-practice documentation
+- `Context7`: primary MCP for library documentation on both sides of the migration:
+  - source side: the documented contracts (inputs, outputs, examples) of the third-party libraries the source system depends on, at the versions pinned in its manifest, for reconstruction and specification
+  - target side: framework, package, library, and best-practice documentation for target-stack planning and implementation
 
 Do not model these MCPs as skills. They are external context/access layers.
 
@@ -81,7 +83,7 @@ Do not model these MCPs as skills. They are external context/access layers.
 - Store `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md` under `specs/<use-case-slug>/` and store shared `ARCHITECTURE.md` under `specs/`.
 - Each use-case folder contains one `SPEC.md`, one corresponding `PLAN.md`, and one corresponding `TASKS.md`. Multiple user stories inside a specification share that plan and task list. `PLAN.md` defines the work packages, order, dependencies, and verification strategy; `TASKS.md` decomposes those packages into small coding tasks with concrete files and acceptance checks.
 - Treat Go as the default target reimplementation language unless the user explicitly requests another language.
-- Use Context7 wherever current framework, package, library, or best-practice documentation is needed for planning or implementation.
+- Use Context7 wherever library documentation is needed: for the source system's dependencies during reconstruction and specification, and for framework, package, library, or best-practice documentation during planning and implementation.
 - When `USE-CASES.md` defines multiple functionality items, let the Orchestrator fan out one `Spec-Writer` per functionality item in the background.
 - After shared architecture is available, let the Orchestrator fan out one `Planner` per use-case folder containing `SPEC.md` in the background.
 - After use-case-scoped plans are available, let the Orchestrator fan out one `Task Decomposer` per use-case-scoped plan in the background.

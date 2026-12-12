@@ -31,6 +31,8 @@
         "cgc-data:/home/cgc/.codegraphcontext",
         "-e",
         "CGC_MODE=mcp",
+        "-e",
+        "IGNORE_DIRS=venv,.venv,env,.env,dist,build,target,out,.git,.idea,.vscode,__pycache__",
         "cgc:local"
       ]
     },

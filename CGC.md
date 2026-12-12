@@ -105,3 +105,27 @@ Beispiel mit anderem Release:
 ```bash
 CGC_REF=v0.5.6 docker compose up -d --build
 ```
+
+## Abhängigkeiten von `source/` mitindexieren
+
+Die Agenten lesen auch den Code der npm-Bibliotheken (nopt, read-installed,
+treeify, spdx-*) über CodeGraphContext. Dafür braucht es zwei lokale Schritte,
+die nicht im Repo landen (`source/node_modules/` ist im Submodul ignoriert,
+die globale `.cgcignore` liegt im Volume `cgc-data`):
+
+```bash
+# 1. Abhängigkeiten exakt nach dem Referenz-Lockfile installieren
+W=$(mktemp -d) && cp reference/provenance/runtime-package.json "$W/package.json" \
+  && cp reference/provenance/package-lock.json "$W/" \
+  && (cd "$W" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund) \
+  && mv "$W/node_modules" source/node_modules
+
+# 2. node_modules in der globalen .cgcignore wieder freigeben (nach jedem Volume-Reset)
+docker compose run --rm --entrypoint sh cgc -c 'printf "!node_modules/\n!**/node_modules/\n" >> /home/cgc/.codegraphcontext/global/.cgcignore'
+
+docker compose up -d   # neu indexieren
+```
+
+`IGNORE_DIRS` ohne `node_modules` ist in `docker-compose.yml` und
+`opencode.jsonc` gesetzt; eine lokale `source/.cgcignore` mit denselben
+Ausnahmen ist über `info/exclude` des Submoduls vor git verborgen.
