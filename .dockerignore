@@ -1,3 +1,4 @@
 # Der Build holt den CGC-Source selbst aus GitHub und kopiert nichts aus dem
 # Kontext -> Kontext leer halten (sonst landen source/, target/, .git im Build).
 *
+!cgc-patch.py

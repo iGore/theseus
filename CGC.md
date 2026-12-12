@@ -12,7 +12,14 @@ Das offizielle Image existiert aktuell nirgends, obwohl die README es bewirbt:
 
 Das `Dockerfile` repliziert daher den offiziellen 3-Stufen-Build als
 selbstcontainten Build (Source wird beim Bauen aus GitHub geholt, gepinnt auf
-Release `v0.5.7`, überschreibbar per Build-Arg `CGC_REF`).
+den `main`-Commit `e1ec419` = Version 0.6.15, überschreibbar per Build-Arg
+`CGC_REF`). Nach `v0.5.7` gibt es keine Git-Tags mehr, nur PyPI-Releases.
+
+Beim Bauen wendet `cgc-patch.py` zwei Patches an: Funktions-Sources werden
+vollständig gespeichert (upstream kürzt jeden String auf 4096 Zeichen), und
+Node-Skripte ohne Dateiendung mit `#!…node`-Zeile (z. B. `bin/license-checker`)
+werden als JavaScript indexiert. Passt ein Patch nicht mehr auf den
+upstream-Code, bricht der Build ab.
 
 ## Start
 
@@ -87,7 +94,8 @@ docker compose down -v
 
 ## Konfiguration
 
-- `CGC_REF`: Git-Ref (Tag/Branch), aus der gebaut wird (Default `v0.5.7`)
+- `CGC_REF`: Git-Ref (Commit-SHA, Tag oder Branch), aus der gebaut wird
+  (Default: Commit `e1ec419…`, Version 0.6.15)
 - `DEFAULT_DATABASE`: Graph-Backend (Default `falkordb` = eingebettetes
   FalkorDB Lite; Alternativen: `kuzudb`, `neo4j`, `falkordb-remote`)
 

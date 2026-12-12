@@ -14,7 +14,7 @@ services:
     build:
       context: .
       args:
-        CGC_REF: ${CGC_REF:-v0.5.7}
+        CGC_REF: ${CGC_REF:-e1ec4192b3edcc37d22178f601dd4c522e3d39c8}
     image: cgc:local
     container_name: cgc
     volumes:
@@ -31,7 +31,7 @@ services:
     build:
       context: .
       args:
-        CGC_REF: ${CGC_REF:-v0.5.7}
+        CGC_REF: ${CGC_REF:-e1ec4192b3edcc37d22178f601dd4c522e3d39c8}
     image: cgc:local
     container_name: cgc-viz
     depends_on:

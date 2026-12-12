@@ -8,20 +8,26 @@
 # Deshalb repliziert dieses Dockerfile den offiziellen 3-Stufen-Build
 # (https://github.com/CodeGraphContext/CodeGraphContext/blob/main/Dockerfile)
 # als selbstcontainten Build: Der Source wird beim Bauen aus GitHub geholt
-# und auf ein Release-Tag gepinnt.
+# und auf einen Commit gepinnt. Nach v0.5.7 erscheinen Releases nur auf PyPI,
+# ohne Git-Tag; deshalb ein Commit-SHA statt eines Tags.
+#
+# cgc-patch.py wird beim Bauen angewendet (volle Funktions-Sources statt 4096
+# Zeichen, Node-Skripte ohne Endung wie bin/license-checker werden indexiert).
 #
 # Build:   docker build -t cgc:local .
 #           (oder einfach `docker compose up -d --build`)
 
-ARG CGC_REF=v0.5.7
+# main @ 2026-12-10 = Version 0.6.15 (pyproject.toml)
+ARG CGC_REF=e1ec4192b3edcc37d22178f601dd4c522e3d39c8
 
 # ---------------------------------------------------------------------------
 # Stage 0: Source holen (einmal klonen, von beiden Builder-Stages verwenden)
 # ---------------------------------------------------------------------------
 FROM alpine/git:2.45.2 AS source
 ARG CGC_REF
-RUN git clone --depth 1 --branch "${CGC_REF}" \
-        https://github.com/CodeGraphContext/CodeGraphContext.git /cgc
+RUN git init -q /cgc && cd /cgc \
+ && git fetch -q --depth 1 https://github.com/CodeGraphContext/CodeGraphContext.git "${CGC_REF}" \
+ && git checkout -q FETCH_HEAD
 
 # ---------------------------------------------------------------------------
 # Stage 1: Website-Frontend bauen (wird von `cgc visualize` / viz-Mode genutzt)
@@ -46,6 +52,8 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=source /cgc/pyproject.toml /cgc/README.md /cgc/LICENSE /cgc/MANIFEST.in ./
 COPY --from=source /cgc/src ./src
+COPY cgc-patch.py /tmp/cgc-patch.py
+RUN python /tmp/cgc-patch.py ./src
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
  && pip install --no-cache-dir .
 
