@@ -44,7 +44,7 @@ supplements it with explicit acceptance criteria.
 
 ### Output-identity indicators (for output-producing or value-transforming slices)
 
-- The SPEC has an **Output Contract** pinned to a verbatim golden baseline:
+- The SPEC has an **Output Contract** with exact values:
   field order, conditional fields, exact sentinels/literals, sort order, and
   trailing-newline / stdout-vs-file behavior — no prose-only format description
 - Any classification/normalization rule is captured as the **full ordered rule
@@ -56,10 +56,8 @@ supplements it with explicit acceptance criteria.
   entry (documented input/output) and the Architect's dependency decision
   (adopt Go lib / faithful reimplementation / approximate)
 - **Concrete example outputs are always present**: every output/transformation
-  requirement carries at least one worked `input → output` example (from a golden
-  snippet or the dependency contract), never a prose-only description
-- At least one success criterion is a **byte-level differential-parity** baseline
-  over an edge-inclusive fixture set, not just the happy path
+  requirement carries at least one worked `input → output` example (from the source
+  code or the dependency contract), never a prose-only description
 
 ## Handling missing information
 
@@ -76,14 +74,12 @@ Before submitting the final `SPEC.md`, verify:
 - [ ] At least one acceptance scenario is independently testable without re-opening the source
 - [ ] All open questions are explicitly listed — none are silently omitted
 - [ ] I/O formats, types, and constraints are explicit
-- [ ] (Output slices) Output Contract cites a byte-exact golden baseline and lists
+- [ ] (Output slices) Output Contract lists
       field order, sentinels/literals, sort order, and newline behavior
 - [ ] (Transform slices) The full ordered rule table incl. fallback branch is
       transcribed verbatim, not summarized
 - [ ] Replicated-dependency behaviors (SPDX, formatters, graph resolver) are named
       and covered by an FR + acceptance scenario
-- [ ] A byte-level differential-parity success criterion covers the edge set, not
-      just the happy path
 - [ ] Every output/transform requirement carries a concrete worked example
       (`input → output`); none rely on prose alone
 - [ ] Replicated source dependencies link to their `Source-Dependency Contracts`
@@ -95,8 +91,7 @@ Before submitting the final `SPEC.md`, verify:
 - Do not expand scope beyond the assigned functionality item
 - Do not use Context7 for spec writing — the spec describes source behavior, not target implementation
 - Do not conflate source reconstruction with target design decisions
-- Do not pass an output slice whose format is described only in prose, or whose
-  parity criterion is "semantic"/happy-path only — require a byte-exact baseline
+- Do not pass an output slice whose format is described only in prose
 - Do not pass a transform slice whose rule table is a "common cases" subset
 - Do not pass any output/transform requirement that lacks a concrete worked
   example output

@@ -152,9 +152,6 @@ Each `SPEC.md` file should use the following reusable feature specification stru
   sections. Prose is not acceptable here — use exact values.
 -->
 
-- **Golden baseline**: reference the verbatim source-system snippet(s) from
-  ANALYSIS.md that this slice must reproduce byte-for-byte. Every output FR
-  below MUST cite one.
 - **Field order & presence**: list every output field in exact emission order,
   marking conditionally-present fields and their condition.
 - **Sentinels & literals**: state the exact strings the source emits (e.g.
@@ -193,15 +190,6 @@ Each `SPEC.md` file should use the following reusable feature specification stru
 - **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
 - **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
 
-*For migration/rewrite slices, at least one success criterion MUST be a
-differential-parity baseline, e.g.:*
-
-- **SC-00N**: For the fixtures in the golden baseline, the target output is
-  **byte-identical** to the source-system output across every relevant mode and
-  flag combination this slice covers (including edge inputs: missing fields,
-  private packages, license discoverable only from file text, and license types
-  outside the common happy-path set).
-
 ## Assumptions
 
 <!--
@@ -226,7 +214,7 @@ differential-parity baseline, e.g.:*
 - Record relevant files for that requirement inside its `specs/<use-case-slug>/` folder.
 - For any output-producing or value-transforming slice, the `Output Contract`
   and/or `Algorithm Fidelity` sections are mandatory and MUST use exact values
-  and a cited golden baseline — never a prose description of the format.
+  — never a prose description of the format.
 - When a behavior shares a name with a flag but is actually a flag-less
   transformation on an input field (per the cli-analyzer Input-Field Inventory),
   specify it as an FR in the slice that owns the affected output, not the flag.
@@ -237,7 +225,7 @@ differential-parity baseline, e.g.:*
 - Every core rule must reference a source artifact ID.
 - Do not approve a SPEC whose output requirements are described only in prose.
   Output format, field order, sentinels, sort order, and newline behavior MUST
-  be pinned to a verbatim golden baseline; otherwise the Builder will silently
+  be pinned to the exact values from the ANALYSIS.md `Output Field Contract`; otherwise the Builder will silently
   invent its own schema.
 - Do not reduce an exact source rule table to a "common cases" subset. If the
   source recognizes N license/format patterns, the spec lists all N plus the

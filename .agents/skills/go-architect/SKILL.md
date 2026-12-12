@@ -64,10 +64,6 @@ The Composition Root section MUST include:
   field that carries it from parsed input to that stage. Inputs without
   an entry here are an architectural defect — they will be silently
   dropped at runtime
-- **Acceptance reference**: a link to the Golden Output Snippets in
-  ANALYSIS.md that the end-to-end binary must reproduce byte-for-byte.
-  These snippets are the architectural contract; the Builder's golden-file
-  tests assert against them before BUILD.md is marked complete
 
 A target system whose ARCHITECTURE.md lacks a Composition Root section
 is not architecturally complete, regardless of how well the per-package

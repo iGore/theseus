@@ -100,7 +100,7 @@ contain an `## Output Field Contract` section that records, per output record:
   count descending vs. first-appearance order; key sets sorted lexically).
 - **Whitespace and line-ending contract**: trailing newline presence, indentation
   width, and any difference between stdout (often a wrapper adds a newline) and
-  file output (often written raw). Capture these as part of the golden baseline.
+  file output (often written raw).
 
 ### 7. Risk Extraction
 
@@ -110,7 +110,7 @@ contain an `## Output Field Contract` section that records, per output record:
 - Explicitly flag every place where the source relies on a third-party library
   for semantics that a stdlib-only target would have to re-derive (dependency
   graph resolution, SPDX correctness, tree/CSV formatting). These are the
-  highest-risk parity gaps.
+  highest-risk divergence points.
 
 ## Output Artifact
 
@@ -199,8 +199,8 @@ Use this only when the user asks for a read-only consistency review across downs
   output literals MUST be transcribed exactly and completely from source — a
   "representative subset" is a defect, because the first matching rule decides.
 - Do not describe output formats only in prose. Field order, sentinels, sort
-  order, and trailing-newline behavior MUST be backed by a verbatim golden
-  snippet from the executed source system (see the `cli-analyzer` skill).
+  order, and trailing-newline behavior MUST be recorded with exact values in
+  the `Output Field Contract`.
 - Do not assume a filesystem/directory walk reproduces a tool's logical model
   (e.g. a real dependency graph with dedupe/`extraneous`/`root` semantics).
   Reconstruct what the source's resolver actually computes and record the

@@ -98,8 +98,7 @@ for _, tt := range tests {
 ## CLI-Specific Patterns
 
 - Use `os.Exit` only in `main()`; return errors from all other functions
-- Exit codes, stdout/stderr routing, and validation order follow SPEC.md and the
-  golden outputs; the source tool's behavior wins over Go convention
+- Exit codes, stdout/stderr routing, and validation order follow SPEC.md; the source tool's behavior wins over Go convention
 - Where SPEC.md is silent: errors to `os.Stderr`, results to `os.Stdout`,
   `0` success, `1` usage error, `2` runtime error
 
