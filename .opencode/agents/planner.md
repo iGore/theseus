@@ -178,7 +178,8 @@ directories captured above]
 
 - Keep the plan scoped to the bounded migration slice.
 - Use Context7 for Go implementation order, package conventions, and best-practice validation.
-- Keep the plan concrete enough for one background Planner run per use-case folder.
+- Keep the plan concrete enough for one Planner run per use-case folder.
+- Use cases are planned one at a time after the earlier ones are built: read the existing code under `target/` and plan against the packages and interfaces that are already there instead of re-creating them.
 - Make handoff quality high enough for task decomposition.
 - Keep `PLAN.md` checklist-oriented enough that downstream roles can check items off instead of rewriting the full plan.
 

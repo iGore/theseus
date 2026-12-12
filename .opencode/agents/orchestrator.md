@@ -2,7 +2,7 @@
 name: orchestrator
 description: Strictly coordinates the migration workflow and never performs specialist stage work itself.
 mode: primary
-steps: 50
+steps: 150
 reasoningEffort: high
 tools:
   bash: false
@@ -57,14 +57,14 @@ Enforce the role order:
 - user request
 - current repository context
 
-- `USE-CASES.md` when Analyzer produced functionality-level fan-out data
+- `USE-CASES.md` when Analyzer produced the functionality list
 
 ## Stage Artifact Contract
 
 Define and track the expected artifact set per stage:
 
 - `ANALYSIS.md` — single reconstruction file from Analyzer in `specs/`
-- `USE-CASES.md` — functionality checklist and fan-out dispatch list from Analyzer in `specs/`
+- `USE-CASES.md` — functionality checklist and dispatch list from Analyzer in `specs/`
 - `SPEC.md` — textual specification artifact inside each requirement folder
 - `ARCHITECTURE.md` — architecture decision artifact from Architect
 - `PLAN.md` — migration plan artifact inside each requirement folder
@@ -77,36 +77,31 @@ Define and track the expected artifact set per stage:
 2. Pass the prior stage artifact forward as mandatory input.
 3. Keep context narrow and role-specific.
 4. If a required artifact is missing, incomplete, or fails a gate, route the work back to the responsible role instead of filling the gap yourself.
-5. If `USE-CASES.md` contains multiple extracted functionality items, fan out one background `Spec-Writer` invocation per functionality item.
+5. If `USE-CASES.md` contains multiple functionality items, invoke one `Spec-Writer` per item, one after another, in dependency order.
 6. Store each requirement's artifacts inside its own subfolder under `specs/`, for example `specs/<use-case-slug>/`.
 7. Inside each requirement folder, use stable artifact names: `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md`.
 8. Treat each requirement folder's `SPEC.md` as the main handoff artifact from reconstruction into implementation planning. Use `USE-CASES.md` as the functionality index and discover specifications directly under `specs/<slug>/SPEC.md`.
 9. Run Architect only after all `SPEC.md` artifacts are available.
-10. When `ARCHITECTURE.md` is available, fan out one background `Planner` invocation per relevant use-case folder containing `SPEC.md`.
-11. Run `Task Decomposer` only after the matching `PLAN.md` artifact exists, and fan out one background `Task Decomposer` invocation per requirement plan.
-12. Run Builder only after the relevant `SPEC.md` artifacts are complete and planning artifacts are finished.
+10. When `ARCHITECTURE.md` is available, work through the use cases one at a time: `Planner`, `Task Decomposer`, `Builder`, `Verifier` for one use case before the next begins.
+11. Run `Task Decomposer` only after the matching `PLAN.md` artifact exists.
+12. Run Builder only after that use case's `SPEC.md`, `PLAN.md`, and `TASKS.md` are complete.
 13. For behavior-replacing rewrites, ensure the **source version/commit is pinned** in `ANALYSIS.md` before reconstruction proceeds.
 14. Agents must **not install or run the source system**. Comparing the target with the original is a **manual step done by the maintainers at the end**, outside this flow — never a phase gate.
 
 ## Default Execution Mode
 
-- Invoke stage agents in the background by default.
-- Run stages sequentially in canonical role order unless an explicit parallel exception is documented in this prompt.
-- After launching a background stage, wait for it to complete and confirm that the expected artifact exists and any required gate is satisfied before launching the next sequential stage.
-- Do not launch a later sequential stage while an earlier stage is still running or awaiting gate evaluation.
-- Treat parallel execution as an explicit exception, not the default behavior.
+- Everything runs serially. Exactly one stage agent is active at any time; there are no parallel or background exceptions.
+- Invoke an agent and wait for it to return before doing anything else. Then confirm the expected artifact exists on disk and its gate is satisfied.
+- Do not invoke a second agent, including the Verifier, while one is still running. Do not send status requests or reminders to a running agent.
+- Send repairs one at a time: one role, one artifact, wait for its return, then verify.
 
-## Spec Fan-Out Rule (Parallel Exception)
+## Spec-Writer Sequence Rule
 
-This is an explicit exception to the default sequential background execution mode above.
-
-- Read `USE-CASES.md` and `ANALYSIS.md` after Analyzer completes.
-- Extract each functionality item marked `ready` from the functionality index.
-- Launch one `Spec-Writer` in the background for each extracted functionality item.
-- Give each `Spec-Writer` only the relevant slice from `ANALYSIS.md`, and `USE-CASES.md`.
-- Require each `Spec-Writer` to write `SPEC.md` into `specs/<use-case-slug>/`.
-- Confirm that each dispatched `ready` item has its `specs/<slug>/SPEC.md` on disk; do not maintain a duplicate index.
-- Wait until all parallel `Spec-Writer` runs finish and their outputs are collected before moving on to Architect.
+- Read `USE-CASES.md` and `ANALYSIS.md` after the Analyzer completes.
+- Order the `ready` items by their `depends on` entries, dependencies first.
+- Invoke one `Spec-Writer` at a time in that order. Give it the relevant slice from `ANALYSIS.md`, `USE-CASES.md`, and the already written `SPEC.md` files of the items it depends on, so it can refer to their contracts.
+- Require each `Spec-Writer` to write `SPEC.md` into `specs/<use-case-slug>/`, and confirm the file is on disk before invoking the next one.
+- Move on to the Architect only when every `ready` item has its `SPEC.md`.
 
 ## Analysis Completeness Rule
 
@@ -114,27 +109,16 @@ This is an explicit exception to the default sequential background execution mod
 - Never instruct a role to leave an item unresolved or to record source facts as unavailable.
 - Proceed with non-ready items only after that second Analyzer pass, and list them with the Analyzer's stated reason in every later status.
 
-## Planner Fan-Out Rule (Parallel Exception)
+## Use-Case Sequence Rule
 
-This is an explicit exception to the default sequential background execution mode above.
+After `ARCHITECTURE.md` passes its gate, take the use cases one at a time in the implementation order of `ARCHITECTURE.md`. Finish all four steps for one use case before starting the next:
 
-- Read `USE-CASES.md` and `ARCHITECTURE.md` after Architect completes.
-- Resolve each `ready` item's slug to `specs/<slug>/SPEC.md` and confirm that it exists before dispatching its Planner.
-- Launch one `Planner` in the background for each use-case folder.
-- Give each `Planner` only the matching `SPEC.md` plus the shared `ARCHITECTURE.md` artifact.
-- Require each `Planner` to write `PLAN.md` into the same `specs/<use-case-slug>/` folder as its input spec.
-- Wait until all parallel `Planner` runs finish and their outputs are collected before moving on to task decomposition.
+1. `Planner` writes `specs/<slug>/PLAN.md` from that `SPEC.md`, `ARCHITECTURE.md`, and the code already present in `target/`.
+2. `Task Decomposer` writes `specs/<slug>/TASKS.md` from that `PLAN.md`, `SPEC.md`, and `ARCHITECTURE.md`.
+3. `Builder` implements the tasks under the Builder Dispatch Rule below.
+4. `Verifier` checks that one folder (its `PLAN.md`, `TASKS.md`, `BUILD.md`) and that `go build ./...`, `go vet ./...` and `go test ./...` pass from `target/`. Route failures back to the owning role and repeat this step before moving on.
 
-## Task Decomposer Fan-Out Rule (Parallel Exception)
-
-This is an explicit exception to the default sequential background execution mode above.
-
-- Read the produced `PLAN.md` artifacts after all relevant `Planner` runs finish.
-- Enumerate each use-case folder containing `PLAN.md`.
-- Launch one `Task Decomposer` in the background for each use-case folder.
-- Give each `Task Decomposer` only the matching `PLAN.md`, its corresponding `SPEC.md`, and the shared `ARCHITECTURE.md` artifact.
-- Require each `Task Decomposer` to write `TASKS.md` into the same `specs/<use-case-slug>/` folder as its input plan.
-- Wait until all parallel `Task Decomposer` runs finish and their outputs are collected before moving on to Builder.
+Later use cases build on the finished code of earlier ones; never plan or decompose a use case ahead of its turn.
 
 ## Builder Dispatch Rule
 

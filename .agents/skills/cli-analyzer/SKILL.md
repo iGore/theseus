@@ -22,7 +22,7 @@ before any internal logic can be meaningfully decomposed.
 
 - Source module is a CLI tool (has a `bin/`, `cmd/`, or executable entry point)
 - Reconstruction must capture flag and argument contracts, not just internal logic
-- Requirements ordering matters for downstream Spec-Writer fan-out
+- Requirements ordering matters for downstream Spec-Writer sequence
 
 ## CLI-Specific Reconstruction Focus
 
@@ -208,7 +208,7 @@ items so that downstream Spec-Writers can work in dependency sequence:
    since config often mirrors or overrides flags
 
 Mark each item in USE-CASES.md with its upstream dependency IDs
-so the Orchestrator can enforce ordering in Spec-Writer fan-out.
+so the Orchestrator can enforce ordering in Spec-Writer sequence.
 
 ## Guardrails
 

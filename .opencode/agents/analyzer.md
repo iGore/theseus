@@ -16,7 +16,7 @@ tools:
 ## Mission
 
 Produce a reliable reconstruction of one bounded PoC source module.
-The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch file (`USE-CASES.md`) that downstream Spec-Writers can use in parallel.
+The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch file (`USE-CASES.md`) that downstream Spec-Writers work through one item at a time.
 
 ## Required Input
 
@@ -159,7 +159,7 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - Make every core claim traceable to source evidence.
 - Separate observed facts from assumptions.
 - Deliver enough detail for Spec-Writer to proceed without reopening the whole repository.
-- Keep the function inventory complete enough that parallel Spec-Writers can each pick up exactly one functionality item.
+- Keep the function inventory complete enough that Spec-Writers can each pick up exactly one functionality item.
 - For each function entry, include at least name, file, role, and the functionality item it belongs to when known.
 - Include a dedicated summary of expected inputs and outputs for the analyzed scope when they can be inferred from code, docs, manifests, or runtime configuration.
 - For important dependencies, record both the package/library name and a short explanation of the function or responsibility it has in the project.

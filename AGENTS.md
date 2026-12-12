@@ -85,9 +85,9 @@ Do not model these MCPs as skills. They are external context/access layers.
 - Each use-case folder contains one `SPEC.md`, one corresponding `PLAN.md`, and one corresponding `TASKS.md`. Multiple user stories inside a specification share that plan and task list. `PLAN.md` defines the work packages, order, dependencies, and verification strategy; `TASKS.md` decomposes those packages into small coding tasks with concrete files and acceptance checks.
 - Treat Go as the default target reimplementation language unless the user explicitly requests another language.
 - Use Context7 wherever library documentation is needed: for the source system's dependencies during reconstruction and specification, and for framework, package, library, or best-practice documentation during planning and implementation.
-- When `USE-CASES.md` defines multiple functionality items, let the Orchestrator fan out one `Spec-Writer` per functionality item in the background.
-- After shared architecture is available, let the Orchestrator fan out one `Planner` per use-case folder containing `SPEC.md` in the background.
-- After use-case-scoped plans are available, let the Orchestrator fan out one `Task Decomposer` per use-case-scoped plan in the background.
+- The workflow is strictly serial: exactly one agent is active at a time, and the Orchestrator waits for it to return before invoking the next.
+- When `USE-CASES.md` defines multiple functionality items, the Orchestrator invokes one `Spec-Writer` per item, one after another, in dependency order; a later Spec-Writer may read the earlier `SPEC.md` files it depends on.
+- After the shared architecture is available, the Orchestrator finishes one use case before starting the next, in the Architect's implementation order: `Planner`, `Task Decomposer`, `Builder`, then a Verifier check of that use case with a green build and tests.
 - Treat `PLAN.md` as a living checklist artifact: preserve traceability and do not silently delete unfinished work.
 - Treat `TASKS.md` as the execution checklist; Builder should update checkboxes as implementation completes.
 - Give each agent only the context and MCP access needed for its current phase.

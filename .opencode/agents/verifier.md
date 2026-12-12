@@ -87,7 +87,7 @@ For every item marked `ready` in `USE-CASES.md`:
 
 ### 2.2 PLAN.md — per use-case folder
 
-For every `ready` item in `USE-CASES.md`, resolve its slug to `specs/<slug>/`:
+Use cases are planned and built one at a time. When the Orchestrator names one use-case folder, apply 2.2, 3.1 and 3.2 to that folder only, plus 3.3. At the Phase 2 gate, which runs right after the Architect, skip 2.2. At the final Phase 3 gate, apply 2.2–3.3 to every `ready` item in `USE-CASES.md`:
 
 - [ ] `specs/<slug>/PLAN.md` exists
 - [ ] Contains at least one work package

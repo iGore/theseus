@@ -48,7 +48,7 @@ Invoke the Verifier for Phase 2. The Verifier checks each step granularly:
 
 - ARCHITECTURE.md exists with Technical Context, Structure Decision, Package Decisions (each with documented reason), and Implementation Order
 - For CLI-oriented target systems, ARCHITECTURE.md additionally contains a `## Composition Root` section with entry-point path, ordered stage sequence, concrete stage constructors, and a flag-to-stage propagation table (see `go-architect` skill)
-- Every use-case folder has a PLAN.md with work packages and explicit dependencies
+- `PLAN.md` is not part of this gate: each use case is planned, decomposed, built and verified in turn after it. Before a use case's Task Decomposer starts, its `PLAN.md` must have work packages and explicit dependencies
 
 **Checklist result**: Verifier returns PASS → Phase 2 complete. Any FAIL → continue Phase 2.
 
@@ -73,7 +73,7 @@ step the maintainers perform after the flow; it is not part of this checklist.
 ## Guardrails
 
 - Do not declare a phase complete if any checklist item is unverified
-- Do not assume a background run finished — confirm the artifact exists on disk
+- Do not assume a run produced its artifact — confirm the artifact exists on disk
 - If a required artifact is missing, route the work back to the responsible role rather than skipping the gate
 - Do not substitute a summary or status note for an actual artifact check
 - A completion promise without a passing Verifier checklist has no effect — keep working
