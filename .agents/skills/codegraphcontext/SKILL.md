@@ -98,6 +98,7 @@ Provide compact, traceable evidence with:
 ## Guardrails
 
 - prefer CodeGraphContext evidence over intuition
+- read `source/` only through CodeGraphContext tools; never with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or other shell or file tools
 - do not invent behavior that is not visible in the repository context
 - treat an empty result as "not indexed or not matched", never as proof of absence
 - keep `execute_cypher_query` read-only; never mutate the graph to make a query fit

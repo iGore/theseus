@@ -9,6 +9,8 @@ tools:
   read: true
   write: true
   edit: true
+  grep: false
+  glob: false
 ---
 
 # Spec-Writer Prompt Template
@@ -31,6 +33,7 @@ Turn Analyzer artifacts into a clear, testable, source-grounded technical specif
 ## Skill Use
 
 - Explicitly use the `codegraphcontext` skill when grounding requirements, traceability, and source-backed specification claims.
+- Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
 
 ## Specification Template
 

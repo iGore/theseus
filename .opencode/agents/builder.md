@@ -77,7 +77,7 @@ Each `BUILD.md` file should contain:
 
 - Do not implement any feature outside the specification.
 - Never silently accept missing test coverage.
-- Do not install or run the source system and do not use `reference/`;
+- Do not install or run the source system;
   comparing the target with the original is a manual step outside this flow.
 - Do not implement the target slice in a non-Go language unless the user explicitly overrides the repository default.
 - Do not declare a CLI-oriented use case complete without a runnable entry point under `target/cmd/<tool>/main.go`; the Verifier explicitly checks for this in Phase 3.4.

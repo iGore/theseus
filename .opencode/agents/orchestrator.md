@@ -86,7 +86,7 @@ Define and track the expected artifact set per stage:
 11. Run `Task Decomposer` only after the matching `PLAN.md` artifact exists, and fan out one background `Task Decomposer` invocation per requirement plan.
 12. Run Builder only after the relevant `SPEC.md` artifacts are complete and planning artifacts are finished.
 13. For behavior-replacing rewrites, ensure the **source version/commit is pinned** in `ANALYSIS.md` before reconstruction proceeds.
-14. Agents must **not install or run the source system** and do not use `reference/`. Comparing the target with the original is a **manual step done by the maintainers at the end**, outside this flow — never a phase gate.
+14. Agents must **not install or run the source system**. Comparing the target with the original is a **manual step done by the maintainers at the end**, outside this flow — never a phase gate.
 
 ## Default Execution Mode
 

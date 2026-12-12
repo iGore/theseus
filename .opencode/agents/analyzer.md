@@ -7,6 +7,8 @@ temperature: 0.1
 tools:
   bash: true
   read: true
+  grep: false
+  glob: false
 ---
 
 # Analyzer Prompt Template
@@ -29,6 +31,7 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 ## Skill Use
 
 - Explicitly use the `codegraphcontext` skill for repository reconstruction, symbol lookup, references, call chains, and evidence gathering.
+- Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
 
 ## Process Template
 

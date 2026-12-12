@@ -165,7 +165,7 @@ Next action: [Proceed to Phase N+1 | Return to Phase N — <list failed checks>]
 
 - Do not modify, create, or delete any artifact
 - Do not infer completeness — only report what is verifiably present on disk or in file content
-- Do not install or run the source system and do not use `reference/`; comparing the target with the original is a manual step outside this flow
+- Do not install or run the source system; comparing the target with the original is a manual step outside this flow
 - Do not attempt to fix a FAIL condition — report it and stop
 - Do not run verification for a phase that has not been started
 - Report every individual check — do not summarise away failures

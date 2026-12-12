@@ -65,7 +65,7 @@ Invoke the Verifier for Phase 3. The Verifier checks each step granularly:
   - The binary responds to the standard discovery flags it declares (typically `--help` and `--version`) with the exit codes and output channels defined in the corresponding SPEC.md
   - A pure library build without a `cmd/` entry point counts as FAIL — passing `go build ./...` on packages alone is not sufficient when the migration targets a CLI tool
 
-Comparing the target with the original application (`reference/`) is a manual
+Comparing the target with the original application is a manual
 step the maintainers perform after the flow; it is not part of this checklist.
 
 **Checklist result**: Verifier returns PASS → workflow complete. Any FAIL → continue Phase 3.

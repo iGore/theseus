@@ -64,6 +64,7 @@ Each agent owns exactly the artifacts it produces. No agent may write another ag
 ## MCP usage
 
 - `CodeGraphContext`: primary MCP for reconstruction work — repository structure, symbol lookup, callers/callees, call chains, and code-intelligence tasks over the indexed code graph
+- Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
 - `Context7`: primary MCP for target-stack planning and implementation — framework, package, library, and best-practice documentation
 
 Do not model these MCPs as skills. They are external context/access layers.
@@ -92,9 +93,9 @@ Do not model these MCPs as skills. They are external context/access layers.
 ## Parity verification (manual only)
 
 Comparing the target with the original application is a manual step the
-maintainers perform at the end, against the frozen recordings in `reference/`.
-It is not part of the agent flow and not a phase gate: no agent installs or
-runs the source system, uses `reference/`, or writes golden-output tests.
+maintainers perform at the end. It is not part of the agent flow and not a
+phase gate: no agent installs or runs the source system or writes
+golden-output tests.
 
 ## CodeGraphContext bootstrap
 

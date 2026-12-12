@@ -197,5 +197,7 @@ so the Orchestrator can enforce ordering in Spec-Writer fan-out.
 - Keep CLI surface reconstruction separate from internal domain reconstruction
 - Do not summarize classification/transformation logic — transcribe the full
   ordered rule table including the fallback branch and verbatim output literals
-- Do not install or run the source system and do not use `reference/`;
+- Do not install or run the source system;
   comparing the target with the original is a manual step outside this flow
+- Read `source/` only through the CodeGraphContext MCP; never with `grep`,
+  `rg`, `find`, `glob`, `cat` or the `read` tool
