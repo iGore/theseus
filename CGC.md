@@ -15,8 +15,9 @@ selbstcontainten Build (Source wird beim Bauen aus GitHub geholt, gepinnt auf
 den `main`-Commit `e1ec419` = Version 0.6.15, überschreibbar per Build-Arg
 `CGC_REF`). Nach `v0.5.7` gibt es keine Git-Tags mehr, nur PyPI-Releases.
 
-Beim Bauen wendet `cgc-patch.py` zwei Patches an: Funktions-Sources werden
-vollständig gespeichert (upstream kürzt jeden String auf 4096 Zeichen), und
+Beim Bauen wendet `cgc-patch.py` drei Patches an: Funktions-Sources werden
+vollständig gespeichert (upstream kürzt jeden String auf 4096 Zeichen), jeder
+`File`-Knoten bekommt seinen kompletten Text als `source`, und
 Node-Skripte ohne Dateiendung mit `#!…node`-Zeile (z. B. `bin/license-checker`)
 werden als JavaScript indexiert. Passt ein Patch nicht mehr auf den
 upstream-Code, bricht der Build ab.

@@ -4,6 +4,9 @@
    characters, which cut long functions such as license-checker's `flatten`.
 2. Index extensionless Node scripts (`#!...node` first line, e.g.
    `bin/license-checker`) as JavaScript; upstream selects files by suffix only.
+3. Store each file's full text as `File.source`; upstream keeps only
+   declarations, so top-level statements (a CLI's main logic) and the content
+   of README/package.json were unreachable.
 
 Each replacement must match exactly once, so an upstream change fails the build
 instead of silently dropping a patch.
@@ -44,6 +47,32 @@ PATCHES = [
      "        if is_node_script(path):\n"
      "            ext = \".js\"\n"
      "        if path.name.endswith(\".d.ts\"):"),
+    ("indexing/persistence/writer.py",
+     "                SET f.name = $name, f.relative_path = $relative_path, f.is_dependency = $is_dependency,\n"
+     "                    f.language = $language\n"
+     "            \"\"\",\n"
+     "                path=file_path_str,\n",
+     "                SET f.name = $name, f.relative_path = $relative_path, f.is_dependency = $is_dependency,\n"
+     "                    f.language = $language, f.source = $source\n"
+     "            \"\"\",\n"
+     "                source=_read_text(file_path_str),\n"
+     "                path=file_path_str,\n"),
+    ("indexing/persistence/writer.py",
+     "                SET f.name = $file_name,\n"
+     "                    f.is_dependency = $is_dependency\n"
+     "                \"\"\",\n",
+     "                SET f.name = $file_name,\n"
+     "                    f.is_dependency = $is_dependency, f.source = $source\n"
+     "                \"\"\",\n"
+     "                source=_read_text(file_path_str),\n"),
+    ("indexing/persistence/writer.py",
+     "from ..sanitize import MAX_STR_LEN\n",
+     "from ..sanitize import MAX_STR_LEN\n\n\n"
+     "def _read_text(path):\n"
+     "    try:\n"
+     "        return Path(path).read_text(encoding=\"utf-8\", errors=\"replace\")\n"
+     "    except OSError:\n"
+     "        return None\n"),
 ]
 
 for rel, old, new in PATCHES:

@@ -50,6 +50,7 @@ Use the narrowest tool that answers the question:
 | find code by keyword or symbol | `find_code` |
 | callers, callees, class hierarchy, dependencies | `analyze_code_relationships` |
 | precise or unusual graph question | `execute_cypher_query` (read-only) |
+| full text of a file (top-level code, README, `package.json`) | `execute_cypher_query`: `MATCH (f:File) WHERE f.path ENDS WITH '/bin/license-checker' RETURN f.source` |
 | unused code in the slice | `find_dead_code` |
 | complexity hotspots | `calculate_cyclomatic_complexity`, `find_most_complex_functions` |
 | third-party package semantics | `add_package_to_graph` |
@@ -73,6 +74,7 @@ Use the narrowest tool that answers the question:
 - use `analyze_code_relationships` to trace callers, callees, and inheritance
 - follow the call chain from the entry point to the observable output for behavior-replacing rewrites
 - fall back to `execute_cypher_query` only when the higher-level tools cannot express the question
+- every `File` node carries its complete text in `source`, and every `Function` node its complete body; read them before declaring code unavailable
 
 ### 4. Record evidence
 
