@@ -73,7 +73,7 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 - Derive story-phase grouping from user-story priorities in `SPEC.md`.
 - Assign a unique task ID to every task.
 - Assume implementation tasks target a Go reimplementation unless the user explicitly overrides that target.
-- Re-check constitution or workflow gates after task generation is complete. If a gate fails or a clarification remains unresolved, stop and report the blocker instead of guessing.
+- Re-check constitution or workflow gates after task generation is complete. If a gate fails or a clarification remains unresolved, do not guess: record it as a blocker in the artifact, with the affected items, and complete the rest.
 
 ## Tasks Template
 

@@ -2,7 +2,7 @@
 name: orchestrator
 description: Strictly coordinates the migration workflow and never performs specialist stage work itself.
 mode: primary
-steps: 10
+steps: 50
 reasoningEffort: high
 tools:
   bash: false

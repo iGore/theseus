@@ -40,7 +40,7 @@ Turn artifacts into a practical Go reimplementation plan that can guide implemen
 - Assume the bounded slice will be reimplemented in Go unless the user explicitly overrides that target.
 - Resolve unknowns from the Technical Context before finalizing the implementation plan. Record planning research in `research.md` when extra investigation is required.
 - When the plan requires design-side artifacts, generate and store them alongside the plan in the assigned use-case folder: `research.md`, `data-model.md`, `quickstart.md`, and `contracts/` when relevant.
-- Re-check constitution or workflow gates after design-oriented planning artifacts are produced. If a gate fails or a clarification remains unresolved, stop and report the blocker instead of guessing.
+- Re-check constitution or workflow gates after design-oriented planning artifacts are produced. If a gate fails or a clarification remains unresolved, do not guess: record it as a blocker in the artifact, with the affected items, and complete the rest.
 - If repository-provided setup or agent-context update scripts exist, run them from the repository root and capture their outputs in the plan or related artifacts. If those scripts do not exist, continue without them.
 
 ## Plan Template
