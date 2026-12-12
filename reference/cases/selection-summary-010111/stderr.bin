@@ -1,12 +1,2 @@
 Found error
 Error: No packages found in this path..
-    at /private/tmp/theseus-source-reference-auha11ht/lib/index.js:354:19
-    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:142:5
-    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:263:14
-    at cb (/private/tmp/theseus-source-reference-auha11ht/node_modules/slide/lib/async-map.js:47:24)
-    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:263:14
-    at cb (/private/tmp/theseus-source-reference-auha11ht/node_modules/slide/lib/async-map.js:47:24)
-    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:263:14
-    at asyncMap (/private/tmp/theseus-source-reference-auha11ht/node_modules/slide/lib/async-map.js:27:18)
-    at next (/private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:234:5)
-    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:167:12

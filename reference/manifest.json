@@ -4,7 +4,9 @@
   "captured_at_utc": "2026-11-19T20:26:22.225164+00:00",
   "source_commit": "de6e9a42513aa38a58efc6b202ee5281ed61f486",
   "case_count": 550,
-  "normalizations_applied": [],
+  "normalizations_applied": [
+  "stderr: Node stack frames and uncaught-exception dump (source location, code excerpt, Node.js version) removed; error message lines kept"
+ ],
   "cases": [
     {
       "id": "selection-tree-000000",

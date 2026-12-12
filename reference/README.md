@@ -37,11 +37,13 @@ options, filter/policy interactions, precedence, discovery, missing/malformed
 inputs, output files and copied licenses. This is broad bounded coverage, not
 every possible string value, graph or all-option Cartesian product.
 
-All bytes are retained, including blank output, trailing newlines, ANSI color,
-warnings and error stacks. Absolute paths and runtime-specific stacks appear in
-some outputs. The manifest records their original environment; no silent
-normalization has been applied. The later comparison must explicitly decide
-how to relocate these inputs/paths and handle runtime diagnostics.
+All bytes are retained, including blank output, trailing newlines, ANSI color
+and warnings, with one exception: Node stack frames and the uncaught-exception
+dump (source location, code excerpt, Node.js version) were removed from
+`stderr.bin` in 100 cases after capture; the error message lines are kept. The
+manifest lists this under `normalizations_applied`. Absolute paths still appear
+in some outputs; the later comparison must explicitly decide how to relocate
+them.
 
 ## Runtime reproduction
 

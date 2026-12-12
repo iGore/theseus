@@ -1,17 +1,1 @@
-/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:52
-    if (t.type === 'DOCUMENTREF') {
-          ^
-
 TypeError: Cannot read properties of null (reading 'type')
-    at parseLicenseRef (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:52:11)
-    at parseAtom (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:102:7)
-    at parseBinaryOp (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:109:18)
-    at parseBinaryOp (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:109:18)
-    at module.exports (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/parse.js:133:14)
-    at module.exports (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-expression-parse/index.js:7:10)
-    at module.exports (/private/tmp/theseus-source-reference-auha11ht/node_modules/spdx-satisfies/index.js:117:29)
-    at /private/tmp/theseus-source-reference-auha11ht/lib/index.js:390:64
-    at Array.forEach (<anonymous>)
-    at /private/tmp/theseus-source-reference-auha11ht/lib/index.js:376:30
-
-Node.js v26.13.1
