@@ -53,8 +53,10 @@ supplements it with explicit acceptance criteria.
   validator, tree/table/markdown formatter, dependency-graph resolver) are named,
   with an FR requiring the reimplementation to match them
 - Each such dependency references the Analyzer's `## Source-Dependency Contracts`
-  entry (input/output contract from library code or docs) and the Architect's dependency decision
-  (adopt Go lib / faithful reimplementation / approximate)
+  entry (input/output contract from library code or docs). The Architect runs
+  after the Spec-Writer and records the dependency decision (adopt Go lib /
+  faithful reimplementation / approximate) in `ARCHITECTURE.md`; a SPEC never
+  waits for or cites it
 - **Concrete example outputs are always present**: every output/transformation
   requirement carries at least one worked `input → output` example (from the source
   code or the dependency contract), never a prose-only description
@@ -83,7 +85,7 @@ Before submitting the final `SPEC.md`, verify:
 - [ ] Every output/transform requirement carries a concrete worked example
       (`input → output`); none rely on prose alone
 - [ ] Replicated source dependencies link to their `Source-Dependency Contracts`
-      entry and the Architect's dependency decision
+      entry
 
 ## Guardrails
 
@@ -96,4 +98,4 @@ Before submitting the final `SPEC.md`, verify:
 - Do not pass any output/transform requirement that lacks a concrete worked
   example output
 - Do not pass a replicated-dependency requirement that lacks an
-  input/output contract reference (from library code or docs) and an explicit architecture decision
+  input/output contract reference (from library code or docs)
