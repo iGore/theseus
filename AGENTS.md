@@ -11,7 +11,7 @@ It defines a spec-first pipeline implemented in OpenCode.
 - `opencode.jsonc`: OpenCode configuration for MCP servers and default agent selection
 - `.agents/skills/`: Agent Skills directories with `SKILL.md`
 - `Dockerfile`, `docker-compose.yml`, `CGC.md`: CodeGraphContext bootstrap (image build, indexing, usage notes)
-- `source/`: the pinned source system that CodeGraphContext indexes
+- `source/`: the pinned source system that CodeGraphContext indexes (license-checker 25.0.1, commit `de6e9a42513aa38a58efc6b202ee5281ed61f486`)
 - `README.md`: quickstart and MCP setup notes
 - `specs/`: repository-root folder for all workflow artifacts (analysis, specs, plans, tasks, build notes)
 - `target/`: repository-root folder for the generated Go application code only
@@ -65,6 +65,7 @@ Each agent owns exactly the artifacts it produces. No agent may write another ag
 
 - `CodeGraphContext`: primary MCP for reconstruction work — repository structure, symbol lookup, callers/callees, call chains, and code-intelligence tasks over the indexed code graph
 - Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
+- Exception for the Builder: libraries the Architect marks `reimplement` are ported from their indexed code and data under `node_modules/`, read through the CodeGraphContext MCP. The source application's own code is still implemented from the artifacts only.
 - `Context7`: primary MCP for library documentation on both sides of the migration:
   - source side: the documented contracts (inputs, outputs, examples) of the third-party libraries the source system depends on, at the versions pinned in its manifest, for reconstruction and specification
   - target side: framework, package, library, and best-practice documentation for target-stack planning and implementation

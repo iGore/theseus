@@ -30,6 +30,15 @@ Implement a small, traceable Go target-code slice for the project PoC from artif
 - Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `specs/` and the assigned use-case folder unless the user explicitly requests another location.
 - When `PLAN.md` or `TASKS.md` exist, update the relevant checklist items as work completes instead of leaving status tracking stale.
 
+## Reimplemented Source Libraries
+
+For every library that `ARCHITECTURE.md` § Source dependency mapping marks `reimplement`:
+
+- Read that library's code and data files through the CodeGraphContext MCP (use the `codegraphcontext` skill; full file text: `MATCH (f:File) WHERE f.path ENDS WITH '/node_modules/<library>/<file>' RETURN f.source`). Include the packages it requires for its rules or data.
+- Port its complete rules; the examples in `ANALYSIS.md` and `SPEC.md` are test cases, not the full contract.
+- Take data tables (identifier lists, exception lists, range tables, correction tables) over unchanged, as an embedded data file or a literal table in the target. Never retype a subset from memory.
+- This access covers third-party library code only. The source application's own code stays off limits: implement it from the artifacts. Do not read `source/` with shell or file tools.
+
 ## Context7 Use
 
 - Explicitly use Context7 when Go implementation details, APIs, package choices, or framework patterns depend on external documentation and best practices.
@@ -74,6 +83,8 @@ Each `BUILD.md` file should contain:
 - Work the assigned task IDs in order. Check each task off in `TASKS.md` as soon as its code and test pass, before starting the next one.
 - Spend effort only on behaviour a task or its acceptance reference names. Do not pursue edge cases no assigned task covers.
 - When a task cannot be completed, add a `Blocked: <reason>` line directly below it in `TASKS.md`, record it under "Residual Risks" in `BUILD.md`, and continue with the next task. A blocked task never ends the run.
+- `Blocked:` is only for information that is still missing after you looked it up in the artifacts and, for reimplemented libraries, in the indexed library code. "Parity is not proven" is not a blocker: implement what the artifacts and library code establish, check the task off, and note the remaining doubt under "Residual Risks".
+- A task that depends on a blocked task is not blocked by that alone. Build it against the predecessor's interface as far as it goes and block it only when its own work is impossible.
 - When the assigned use case (or any use case it depends on) defines a CLI entry point, an executable binary, or `--help` / `--version` behaviour, produce a runnable `target/cmd/<tool>/main.go` that wires the relevant stages end-to-end (loader, transformation, output rendering). A successful `go build ./...` on library packages alone is NOT sufficient — the binary must be invocable and reach the acceptance scenarios from `SPEC.md`. Document the wiring in `BUILD.md` under "Implementation Scope".
 
 ## Guardrails
