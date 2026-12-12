@@ -109,7 +109,7 @@ For every folder with a `PLAN.md`:
 - [ ] Every task line follows the format `- [ ] T001 ...` or `- [x] T001 ...`
 - [ ] Every task has an explicit `Depends:` note
 - [ ] Every story-phase task carries a `[USN]` label
-- [ ] **No unchecked task remains** — search for `- [ ]` and FAIL if any found
+- [ ] **No unchecked task remains without a `Blocked:` note** — search for `- [ ]`; FAIL for each one that has no `Blocked: <reason>` line directly below it, and list every blocked task with its reason in the report
 
 ### 3.2 BUILD.md — per use-case folder
 

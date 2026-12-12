@@ -130,6 +130,14 @@ This is an explicit exception to the default sequential background execution mod
 - Require each `Task Decomposer` to write `TASKS.md` into the same `specs/<use-case-slug>/` folder as its input plan.
 - Wait until all parallel `Task Decomposer` runs finish and their outputs are collected before moving on to Builder.
 
+## Builder Dispatch Rule
+
+- Invoke one `Builder` at a time, one use-case folder per invocation, in the implementation order of `ARCHITECTURE.md`.
+- Name the folder and the exact unchecked task IDs from its `TASKS.md` in every Builder handoff. Never hand off open-ended work such as "continue the remaining tasks".
+- After each Builder run, re-read that `TASKS.md`. Re-dispatch the Builder with the IDs that are still unchecked and carry no `Blocked:` note. Move to the next folder only when none remain.
+- A task with a `Blocked:` note is not a reason to stop: continue with the other tasks and folders, and list every blocked task with its reason in the final status.
+- Finish Phase 3 only when no `TASKS.md` contains an unchecked task without a `Blocked:` note.
+
 ## Context7 Rule
 
 Use Context7 proactively when downstream roles need Go best practices, package guidance, framework documentation, or current implementation patterns.

@@ -71,6 +71,9 @@ Each `BUILD.md` file should contain:
 - Use Context7 when implementation details depend on external Go framework or library documentation.
 - Follow idiomatic Go practices: package-oriented structure, explicit error returns, small interfaces, table-driven tests where helpful, and `gofmt`-compatible output.
 - Keep `PLAN.md` and `TASKS.md` synchronized with the implemented work by checking off completed items and preserving unresolved ones.
+- Work the assigned task IDs in order. Check each task off in `TASKS.md` as soon as its code and test pass, before starting the next one.
+- Spend effort only on behaviour a task or its acceptance reference names. Do not pursue edge cases no assigned task covers.
+- When a task cannot be completed, add a `Blocked: <reason>` line directly below it in `TASKS.md`, record it under "Residual Risks" in `BUILD.md`, and continue with the next task. A blocked task never ends the run.
 - When the assigned use case (or any use case it depends on) defines a CLI entry point, an executable binary, or `--help` / `--version` behaviour, produce a runnable `target/cmd/<tool>/main.go` that wires the relevant stages end-to-end (loader, transformation, output rendering). A successful `go build ./...` on library packages alone is NOT sufficient — the binary must be invocable and reach the acceptance scenarios from `SPEC.md`. Document the wiring in `BUILD.md` under "Implementation Scope".
 
 ## Guardrails

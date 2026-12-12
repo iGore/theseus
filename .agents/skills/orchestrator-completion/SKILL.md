@@ -56,7 +56,7 @@ Invoke the Verifier for Phase 2. The Verifier checks each step granularly:
 
 Invoke the Verifier for Phase 3. The Verifier checks each step granularly:
 
-- Every use-case folder has a TASKS.md with correct format, story labels, and no unchecked boxes
+- Every use-case folder has a TASKS.md with correct format, story labels, and no unchecked boxes other than tasks carrying a `Blocked:` note (list those in the final status)
 - Every use-case folder has a BUILD.md with verification evidence
 - `go build ./...`, `go vet ./...` and `go test ./...` pass from `target/`
 - For CLI-oriented target systems, an end-to-end binary exists and is verifiable:

@@ -247,6 +247,8 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 ## Output Rules
 
 - Keep tasks concrete enough for coding, testing, and build verification.
+- Keep the list short: at most 12 tasks per `TASKS.md`. One task covers one coherent unit of behaviour together with its tests; do not create separate tasks for writing tests, for single functions, or for documentation.
+- Create Setup and Foundation tasks only for shared packages that the implementation order in `ARCHITECTURE.md` assigns to this use case. Packages another use case builds appear only in `Depends:` notes; leave those phases empty otherwise.
 - Preserve architecture constraints and acceptance criteria in each task.
 - Surface blockers when the plan is too vague for safe implementation.
 - Every story-phase task must carry a `[US1]`-style label matching a user story from `SPEC.md`.
@@ -263,4 +265,4 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - Do not rewrite or produce `SPEC.md`, `ARCHITECTURE.md`, `PLAN.md`, or `BUILD.md` artifacts. Task Decomposer is a consumer of these artifacts, not an author.
 - Do not invent scope outside the specification and plan.
 - Do not create new agent definitions or modify the pipeline role order.
-- When a plan work package is too large for a single task, split it and preserve the dependency chain.
+- When a plan work package is too large for a single task, split it and preserve the dependency chain, within the task limit.

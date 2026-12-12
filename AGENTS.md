@@ -91,6 +91,15 @@ Do not model these MCPs as skills. They are external context/access layers.
 - Treat `TASKS.md` as the execution checklist; Builder should update checkboxes as implementation completes.
 - Give each agent only the context and MCP access needed for its current phase.
 - Prefer documented evidence over intuition.
+- Run one Orchestrator session at a time. Two sessions writing `specs/` and `target/` concurrently leave no stable state to verify.
+- The Orchestrator hands the Builder one use-case folder and explicit task IDs per invocation. A blocked task is noted with `Blocked: <reason>` in `TASKS.md` and skipped; it never ends the run.
+
+## Non-goals
+
+These are out of scope. They are never tasks, blockers, or open risks:
+
+- behaviour on platforms other than the one the target is built and tested on (for example Windows paths and shells)
+- byte-exact reproduction of source-runtime artifacts: stack traces, runtime version banners, and the runtime's handling of invalid Unicode
 
 ## Parity verification (manual only)
 

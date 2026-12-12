@@ -62,9 +62,21 @@ Produce exactly one artifact: `ARCHITECTURE.md`
 - alternatives considered
 - supporting documentation reference
 
+#### Source dependency mapping
+
+One table row for every third-party library in the dependency inventory of `ANALYSIS.md`:
+
+| Source library | Behaviour the specs rely on | Decision | Go package or target location | Evidence |
+
+- Decision is exactly one of `adopt` (a Go package), `stdlib`, or `reimplement`.
+- `adopt` only when the Go package's documentation (Context7) shows that it reproduces every behaviour the `SPEC.md` files attribute to the source library, including option syntax, ordering, defaults, and error cases. Name the spec rules checked in `Evidence`.
+- A package that is merely similar is not enough: behaviour inside a foreign package cannot be corrected later. When any relied-on behaviour is unconfirmed or differs, choose `reimplement` from the specification.
+- No row may be left without a decision.
+
 ### 5. Implementation Order
 
 - practical build order for the bounded slice
+- for every package shared by several use cases (scaffolding, CLI entry point, shared models): the one use case that builds it
 
 ### 6. Risks
 
