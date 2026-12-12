@@ -61,6 +61,8 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 
 - Produce a complete dispatch checklist so the Orchestrator can trigger one Spec-Writer per functionality item without reopening the repository.
 - Mark every functionality item with a clear status such as `ready`, `needs-clarification`, or `blocked`.
+- Before writing any artifact, read every application source file completely, one file per query, as the `codegraphcontext` skill describes under "Reading whole files". A cut or empty query result is a retrieval problem to fix by re-querying; it is never a reason for `needs-clarification` or `blocked`.
+- Use `blocked` only when the indexed code itself does not contain the answer. Name the file you read completely and what is absent from it.
 - Keep unresolved gaps as checklist entries or open questions rather than silently omitting them.
 
 ### 5. Value-Transformation Fidelity (exact algorithms, not summaries)

@@ -251,7 +251,7 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - Create Setup and Foundation tasks only for shared packages that the implementation order in `ARCHITECTURE.md` assigns to this use case. Packages another use case builds appear only in `Depends:` notes; leave those phases empty otherwise.
 - Preserve architecture constraints and acceptance criteria in each task.
 - Surface blockers when the plan is too vague for safe implementation.
-- Do not write conditional blocker instructions into tasks ("mark `Blocked:` if ..."). For a library marked `reimplement` in `ARCHITECTURE.md`, write the task as a port of that library's indexed code and data, naming the library and version.
+- Never write a `Blocked:` line into `TASKS.md`, not even `Blocked: none`; only the Builder adds one, after its own lookup. Do not write conditional blocker instructions into tasks ("mark `Blocked:` if ..."). For a library marked `reimplement` in `ARCHITECTURE.md`, write the task as a port of that library's indexed code and data, naming the library and version.
 - Every story-phase task must carry a `[US1]`-style label matching a user story from `SPEC.md`.
 - Every task line must follow the strict checklist format defined above.
 - Every task must reference an exact file path or module in the task description, not a vague description.

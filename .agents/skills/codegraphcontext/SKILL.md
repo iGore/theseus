@@ -50,10 +50,20 @@ Use the narrowest tool that answers the question:
 | find code by keyword or symbol | `find_code` |
 | callers, callees, class hierarchy, dependencies | `analyze_code_relationships` |
 | precise or unusual graph question | `execute_cypher_query` (read-only) |
-| full text of a file (top-level code, README, `package.json`) | `execute_cypher_query`: `MATCH (f:File) WHERE f.path ENDS WITH '/bin/license-checker' RETURN f.source` |
+| full text of a file (top-level code, README, `package.json`) | `execute_cypher_query`: `MATCH (f:File) WHERE f.path ENDS WITH 'bin/license-checker' AND NOT f.path CONTAINS 'node_modules' RETURN f.source` |
 | unused code in the slice | `find_dead_code` |
 | complexity hotspots | `calculate_cyclomatic_complexity`, `find_most_complex_functions` |
 | third-party package semantics | `add_package_to_graph` |
+
+### Reading whole files
+
+Long tool results are cut before you see them. A result that ends with a note such as `last line cut` or `full output saved to` is incomplete, and what follows the cut was never read.
+
+- Read one file per query. Never combine several files, and never match by bare file name (`ENDS WITH 'README.md'` also returns every dependency's README).
+- For the application's own files add `AND NOT f.path CONTAINS 'node_modules'`; for a dependency name its folder: `f.path ENDS WITH 'node_modules/<library>/<file>'`.
+- A query that returns no rows means the path filter is wrong, not that the file is missing: list paths with `MATCH (f:File) RETURN f.path` and retry.
+- When a result was cut, or the file is large (`RETURN size(f.source)` above 20000), read it in parts until the end: `RETURN substring(f.source, 0, 20000)`, then `substring(f.source, 20000, 20000)`, and so on.
+- Do not write an artifact from a partially read file, and do not report the code as unavailable: finish reading first.
 
 ## Workflow
 

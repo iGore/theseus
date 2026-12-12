@@ -108,6 +108,12 @@ This is an explicit exception to the default sequential background execution mod
 - Confirm that each dispatched `ready` item has its `specs/<slug>/SPEC.md` on disk; do not maintain a duplicate index.
 - Wait until all parallel `Spec-Writer` runs finish and their outputs are collected before moving on to Architect.
 
+## Analysis Completeness Rule
+
+- After the Analyzer completes, read `USE-CASES.md`. If any item is not `ready`, return the analysis to the Analyzer before any `Spec-Writer` starts: name the items and require it to read the cited source files completely through CodeGraphContext and resolve them.
+- Never instruct a role to leave an item unresolved or to record source facts as unavailable.
+- Proceed with non-ready items only after that second Analyzer pass, and list them with the Analyzer's stated reason in every later status.
+
 ## Planner Fan-Out Rule (Parallel Exception)
 
 This is an explicit exception to the default sequential background execution mode above.

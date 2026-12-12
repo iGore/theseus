@@ -34,7 +34,7 @@ Implement a small, traceable Go target-code slice for the project PoC from artif
 
 For every library that `ARCHITECTURE.md` § Source dependency mapping marks `reimplement`:
 
-- Read that library's code and data files through the CodeGraphContext MCP (use the `codegraphcontext` skill; full file text: `MATCH (f:File) WHERE f.path ENDS WITH '/node_modules/<library>/<file>' RETURN f.source`). Include the packages it requires for its rules or data.
+- Read that library's code and data files through the CodeGraphContext MCP (use the `codegraphcontext` skill; full file text: `MATCH (f:File) WHERE f.path ENDS WITH 'node_modules/<library>/<file>' RETURN f.source`). Include the packages it requires for its rules or data.
 - Port its complete rules; the examples in `ANALYSIS.md` and `SPEC.md` are test cases, not the full contract.
 - Take data tables (identifier lists, exception lists, range tables, correction tables) over unchanged, as an embedded data file or a literal table in the target. Never retype a subset from memory.
 - This access covers third-party library code only. The source application's own code stays off limits: implement it from the artifacts. Do not read `source/` with shell or file tools.
