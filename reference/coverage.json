@@ -1,0 +1,63 @@
+{
+  "modes": [
+    "tree",
+    "json",
+    "csv",
+    "markdown",
+    "summary"
+  ],
+  "exhaustive_boolean_subset": [
+    "production",
+    "development",
+    "direct",
+    "unknown",
+    "onlyunknown",
+    "excludePrivatePackages"
+  ],
+  "exhaustive_subset_case_count": 320,
+  "format_boolean_subset": [
+    "relativeLicensePath",
+    "customPath",
+    "color"
+  ],
+  "all_named_options": [
+    "production",
+    "development",
+    "json",
+    "csv",
+    "csvComponentPrefix",
+    "markdown",
+    "out",
+    "unknown",
+    "onlyunknown",
+    "version",
+    "color",
+    "start",
+    "help",
+    "relativeLicensePath",
+    "exclude",
+    "customPath",
+    "customFormat",
+    "files",
+    "summary",
+    "failOn",
+    "onlyAllow",
+    "direct",
+    "packages",
+    "excludePackages",
+    "excludePrivatePackages"
+  ],
+  "aliases": [
+    "-h",
+    "-v"
+  ],
+  "limits": [
+    "Not the Cartesian product of every option: string values and dependency graphs are unbounded.",
+    "No TTY/interactive terminal capture; stdout/stderr are pipes.",
+    "No network-backed package trees, symlinks, filesystem permission failures, cyclic graphs, OS matrix, or callable JS API coverage.",
+    "Debug/timing output and runtime-generated error stacks are retained raw; later comparison must explicitly define portability/normalization policy.",
+    "Absolute original capture paths are retained byte-exactly. Later tests must map documented environment paths explicitly; no output was normalized.",
+    "Original source supplied no lockfile. Captured lockfile fixes newly resolved dependencies, not unknown historical dependency versions.",
+    "Original source is executed on recorded installed Node runtime; this does not assert behavior across historical Node versions."
+  ]
+}

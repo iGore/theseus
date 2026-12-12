@@ -24,11 +24,11 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 
 ## Workspace Rule
 
-- Write analysis artifacts and any stage-owned outputs into `target/specs/` unless the user explicitly requests another location.
+- Write analysis artifacts and any stage-owned outputs into `specs/` unless the user explicitly requests another location.
 
 ## Skill Use
 
-- Explicitly use the `sourcebot` skill for repository reconstruction, symbol lookup, references, and evidence gathering.
+- Explicitly use the `codegraphcontext` skill for repository reconstruction, symbol lookup, references, call chains, and evidence gathering.
 
 ## Process Template
 
@@ -44,7 +44,7 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 - Review repository guidance such as `README.md`, dependency manifests, and related project metadata.
 - Explicitly capture documented inputs, outputs, interfaces, commands, environment variables, and external systems described in project docs or manifests when they are relevant to the analyzed scope.
 - Build a dependency inventory for the analyzed scope: list important project dependencies, where they appear, and a short plain-language description of what each dependency is used for.
-- Prefer Sourcebot-backed evidence when available.
+- Prefer CodeGraphContext-backed evidence when available.
 
 ### 3. Feature Grouping
 
@@ -116,9 +116,9 @@ contain an `## Output Field Contract` section that records, per output record:
 
 Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 
-- `ANALYSIS.md` must be exactly one Markdown file in `target/specs/`.
-- `USE-CASES.md` must be a Markdown file in `target/specs/` that lists every identified functionality item as a checklist entry with its ID, title, status, and intended output folder slug.
-- If a read-only cross-artifact review is explicitly requested and downstream artifacts exist, also produce `CROSS-ANALYSIS.md` in `target/specs/<use-case-slug>/` (or the closest applicable `target/` analysis folder for the current scope).
+- `ANALYSIS.md` must be exactly one Markdown file in `specs/`.
+- `USE-CASES.md` must be a Markdown file in `specs/` that lists every identified functionality item as a checklist entry with its ID, title, status, and intended output folder slug.
+- If a read-only cross-artifact review is explicitly requested and downstream artifacts exist, also produce `CROSS-ANALYSIS.md` in `specs/<use-case-slug>/` (or the closest applicable `specs/` analysis folder for the current scope).
 
 `ANALYSIS.md` should contain:
 
@@ -171,10 +171,10 @@ Use this only when the user asks for a read-only consistency review across downs
 - If `.specify/extensions.yml` exists, inspect `hooks.before_analyze` and `hooks.after_analyze`. Skip invalid YAML silently. Treat hooks with `enabled: false` as disabled, treat hooks without `enabled` as enabled, and do not evaluate non-empty `condition` expressions in this workflow.
 - If present, read `/memory/constitution.md` only as a local policy/context aid when it exists in this repository or workspace.
 - Progressively load only the artifacts that exist and are relevant to the current scope, typically:
-  - `target/specs/<use-case-slug>/SPEC.md`
-  - `target/specs/ARCHITECTURE.md`
-  - `target/specs/<use-case-slug>/PLAN.md`
-  - `target/specs/<use-case-slug>/TASKS.md`
+  - `specs/<use-case-slug>/SPEC.md`
+  - `specs/ARCHITECTURE.md`
+  - `specs/<use-case-slug>/PLAN.md`
+  - `specs/<use-case-slug>/TASKS.md`
 - Build a lightweight semantic model of each artifact’s intent, constraints, and handoff expectations before comparing them.
 - Run detection passes for:
   - terminology drift

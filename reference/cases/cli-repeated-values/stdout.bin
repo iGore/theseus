@@ -1,0 +1,13 @@
+{
+  "alpha@1.0.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/example/alpha",
+    "publisher": "Alice Example",
+    "email": "alice@example.invalid",
+    "url": "https://example.invalid/alice",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha",
+    "licenseFile": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/LICENSE",
+    "noticeFile": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/NOTICE"
+  }
+}
+

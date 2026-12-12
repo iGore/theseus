@@ -1,0 +1,17 @@
+[@scope/pkg@1.0.0](undefined) - (MIT OR Apache-2.0)
+[alpha@1.0.0](https://github.com/example/alpha) - MIT
+[apache@1.0.0](undefined) - Apache*
+[bsd@1.0.0](undefined) - BSD*
+[custom@1.0.0](undefined) - Custom: custom.txt
+[dev-only@1.0.0](undefined) - ISC
+[extraneous@1.0.0](undefined) - WTFPL
+[from-file@1.0.0](undefined) - MIT*
+[from-readme@1.0.0](undefined) - BSD*
+[gpl@1.0.0](undefined) - GPL-3.0*
+[isc@1.0.0](undefined) - ISC*
+[lgpl@1.0.0](undefined) - LGPL-2.1*
+[multi@1.0.0](undefined) - MIT,Apache-2.0
+[public-domain@1.0.0](undefined) - Public Domain
+[reference-root@1.0.0](undefined) - MIT
+[unknown@1.0.0](undefined) - UNKNOWN
+

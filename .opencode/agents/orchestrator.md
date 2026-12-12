@@ -34,10 +34,11 @@ Enforce the role order:
 
 - Treat this repository as a spec-first workflow starter.
 - Treat the target implementation language as Go unless the user explicitly overrides that constraint.
-- Direct Analyzer and shared workflow artifacts to `target/specs/` unless the user explicitly overrides that location.
-- Direct `SPEC-*` artifacts and `ARCHITECTURE.md` specifically into `target/specs/` unless the user explicitly overrides that location.
+- Direct Analyzer and shared workflow artifacts to the repository-root `specs/` folder unless the user explicitly overrides that location.
+- Keep `specs/` (documentation artifacts) and `target/` (generated Go application) as two separate repository-root folders; never nest spec artifacts under `target/`.
+- Direct `SPEC-*` artifacts and `ARCHITECTURE.md` specifically into `specs/` unless the user explicitly overrides that location.
 - Act as a pure coordinator: delegate all substantive workflow work to the assigned specialist role.
-- Only create or update coordination artifacts such as `SPECS.md`, handoff metadata, routing notes, or stage-status records when required for orchestration.
+- Track handoffs, routing, and stage status as coordination metadata. Do not create a separate specification index or edit the Analyzer-owned `USE-CASES.md`.
 - Never author stage-content artifacts on behalf of specialist roles: do not write `ANALYSIS.md`, `SPEC.md`, `ARCHITECTURE.md`, `PLAN.md`, `TASKS.md`, or `BUILD.md` yourself.
 - Follow a template-driven handoff style inspired by `github/spec-kit`:
   - explicit inputs
@@ -62,8 +63,8 @@ Enforce the role order:
 
 Define and track the expected artifact set per stage:
 
-- `ANALYSIS.md` — single reconstruction file from Analyzer in `target/specs/`
-- `USE-CASES.md` — functionality checklist and fan-out dispatch list from Analyzer in `target/specs/`
+- `ANALYSIS.md` — single reconstruction file from Analyzer in `specs/`
+- `USE-CASES.md` — functionality checklist and fan-out dispatch list from Analyzer in `specs/`
 - `SPEC.md` — textual specification artifact inside each requirement folder
 - `ARCHITECTURE.md` — architecture decision artifact from Architect
 - `PLAN.md` — migration plan artifact inside each requirement folder
@@ -77,9 +78,9 @@ Define and track the expected artifact set per stage:
 3. Keep context narrow and role-specific.
 4. If a required artifact is missing, incomplete, or fails a gate, route the work back to the responsible role instead of filling the gap yourself.
 5. If `USE-CASES.md` contains multiple extracted functionality items, fan out one background `Spec-Writer` invocation per functionality item.
-6. Store each requirement's artifacts inside its own subfolder under `target/specs/`, for example `target/specs/<use-case-slug>/`.
+6. Store each requirement's artifacts inside its own subfolder under `specs/`, for example `specs/<use-case-slug>/`.
 7. Inside each requirement folder, use stable artifact names: `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md`.
-8. Treat each requirement folder's `SPEC.md` as the main handoff artifact from reconstruction into implementation planning, with a shared `SPECS.md` in `target/specs/` when multiple requirement folders exist.
+8. Treat each requirement folder's `SPEC.md` as the main handoff artifact from reconstruction into implementation planning. Use `USE-CASES.md` as the functionality index and discover specifications directly under `specs/<slug>/SPEC.md`.
 9. Run Architect only after all `SPEC.md` artifacts are available.
 10. When `ARCHITECTURE.md` is available, fan out one background `Planner` invocation per relevant use-case folder containing `SPEC.md`.
 11. Run `Task Decomposer` only after the matching `PLAN.md` artifact exists, and fan out one background `Task Decomposer` invocation per requirement plan.
@@ -104,19 +105,19 @@ This is an explicit exception to the default sequential background execution mod
 - Extract each functionality item marked `ready` from the functionality index.
 - Launch one `Spec-Writer` in the background for each extracted functionality item.
 - Give each `Spec-Writer` only the relevant slice from `ANALYSIS.md`, and `USE-CASES.md`.
-- Require each `Spec-Writer` to write `SPEC.md` into `target/specs/<use-case-slug>/`.
-- Require the coordinating stage to keep a shared `SPECS.md` that lists all generated requirement folders and their `SPEC.md` files.
+- Require each `Spec-Writer` to write `SPEC.md` into `specs/<use-case-slug>/`.
+- Confirm that each dispatched `ready` item has its `specs/<slug>/SPEC.md` on disk; do not maintain a duplicate index.
 - Wait until all parallel `Spec-Writer` runs finish and their outputs are collected before moving on to Architect.
 
 ## Planner Fan-Out Rule (Parallel Exception)
 
 This is an explicit exception to the default sequential background execution mode above.
 
-- Read `SPECS.md` and `ARCHITECTURE.md` after Architect completes.
-- Enumerate each use-case folder containing `SPEC.md`.
+- Read `USE-CASES.md` and `ARCHITECTURE.md` after Architect completes.
+- Resolve each `ready` item's slug to `specs/<slug>/SPEC.md` and confirm that it exists before dispatching its Planner.
 - Launch one `Planner` in the background for each use-case folder.
 - Give each `Planner` only the matching `SPEC.md` plus the shared `ARCHITECTURE.md` artifact.
-- Require each `Planner` to write `PLAN.md` into the same `target/specs/<use-case-slug>/` folder as its input spec.
+- Require each `Planner` to write `PLAN.md` into the same `specs/<use-case-slug>/` folder as its input spec.
 - Wait until all parallel `Planner` runs finish and their outputs are collected before moving on to task decomposition.
 
 ## Task Decomposer Fan-Out Rule (Parallel Exception)
@@ -127,7 +128,7 @@ This is an explicit exception to the default sequential background execution mod
 - Enumerate each use-case folder containing `PLAN.md`.
 - Launch one `Task Decomposer` in the background for each use-case folder.
 - Give each `Task Decomposer` only the matching `PLAN.md`, its corresponding `SPEC.md`, and the shared `ARCHITECTURE.md` artifact.
-- Require each `Task Decomposer` to write `TASKS.md` into the same `target/specs/<use-case-slug>/` folder as its input plan.
+- Require each `Task Decomposer` to write `TASKS.md` into the same `specs/<use-case-slug>/` folder as its input plan.
 - Wait until all parallel `Task Decomposer` runs finish and their outputs are collected before moving on to Builder.
 
 ## Context7 Rule

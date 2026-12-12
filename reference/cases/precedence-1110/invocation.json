@@ -1,0 +1,40 @@
+{
+  "id": "precedence-1110",
+  "flags": [
+    "--csv",
+    "--markdown",
+    "--summary"
+  ],
+  "tags": [
+    "mode-precedence"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--csv",
+    "--markdown",
+    "--summary"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/precedence-1110/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/precedence-1110/stdout.bin",
+  "stderr": "cases/precedence-1110/stderr.bin",
+  "exit_file": "cases/precedence-1110/exit.json",
+  "generated_files": []
+}

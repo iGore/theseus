@@ -1,0 +1,22 @@
+{
+  "source_commit": "de6e9a42513aa38a58efc6b202ee5281ed61f486",
+  "source_repository": "https://github.com/davglass/license-checker.git",
+  "source_version": "25.0.1",
+  "source_files_sha256": {
+    "bin/license-checker": "150d7707d4532d57bdb5718637ff62fff1f075921c5ffaa084df27f900bfea76",
+    "lib/args.js": "dc1cac82618a9aefa11097783a2086573aa352465b035f822cf5aaccb07c1014",
+    "lib/index.js": "c498185ee444ecc84c7289a85a27515d45bf12649ce39a3021efe036117f0593",
+    "lib/license-files.js": "455629980585dfdadbdcbaf846659b65da3dd092ac9bfd10b07717a0e2f84ef5",
+    "lib/license.js": "37932d5f93a7f9e762346358ae427e703d69fdaae6e7cd67158b35eea91c9eec",
+    "lib/stack.js": "89d3a8d8035b6029769a575a77613d6e3228c89cf79e3a9a9a0f2181f948e9ea"
+  },
+  "node": "v26.13.1",
+  "npm": "11.20.0",
+  "node_executable": "/opt/homebrew/bin/node",
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "npm_ls_exit_code": 0,
+  "runtime_path": "/private/tmp/theseus-source-reference-auha11ht",
+  "reference_path": "/Users/igorbesel/Projekte/theseus/reference",
+  "dependency_resolution": "Source has no committed lockfile; this capture pins production dependencies resolved at capture time. No claim of historical dependency identity.",
+  "runtime_manifest_changes": "Removed devDependencies and scripts only; source executable/library bytes verified unchanged."
+}

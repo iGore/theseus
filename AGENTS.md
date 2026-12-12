@@ -10,9 +10,11 @@ It defines a spec-first pipeline implemented in OpenCode.
 - `.opencode/agents/`: Markdown agent profiles with YAML frontmatter
 - `opencode.jsonc`: OpenCode configuration for MCP servers and default agent selection
 - `.agents/skills/`: Agent Skills directories with `SKILL.md`
-- `docker-compose.yml`: Sourcebot bootstrap
-- `config.json`: Sourcebot example configuration
+- `Dockerfile`, `docker-compose.yml`, `CGC.md`: CodeGraphContext bootstrap (image build, indexing, usage notes)
+- `source/`: the pinned source system that CodeGraphContext indexes
 - `README.md`: quickstart and MCP setup notes
+- `specs/`: repository-root folder for all workflow artifacts (analysis, specs, plans, tasks, build notes)
+- `target/`: repository-root folder for the generated Go application code only
 
 ## Canonical role order
 
@@ -50,31 +52,33 @@ Each agent owns exactly the artifacts it produces. No agent may write another ag
 
 | Agent | Produces | Location |
 |---|---|---|
-| Analyzer | `ANALYSIS.md`, `USE-CASES.md` | `target/specs/` |
-| Spec-Writer | `SPEC.md` (one per ready item) | `target/specs/<slug>/` |
-| Architect | `ARCHITECTURE.md` | `target/specs/` |
-| Planner | `PLAN.md` (one per use-case) | `target/specs/<slug>/` |
-| Task Decomposer | `TASKS.md` (one per use-case) | `target/specs/<slug>/` |
-| Builder | Go source files + `BUILD.md` | `target/` + `target/specs/<slug>/` |
-| Orchestrator | `SPECS.md` (coordination only) | `target/specs/` |
+| Analyzer | `ANALYSIS.md`, `USE-CASES.md` | `specs/` |
+| Spec-Writer | `SPEC.md` (one per ready item) | `specs/<slug>/` |
+| Architect | `ARCHITECTURE.md` | `specs/` |
+| Planner | `PLAN.md` (one per `SPEC.md`; work packages, order, dependencies) | `specs/<slug>/` |
+| Task Decomposer | `TASKS.md` (one per matching `PLAN.md` and `SPEC.md`; executable coding tasks) | `specs/<slug>/` |
+| Builder | Go source files + `BUILD.md` | `target/` + `specs/<slug>/` |
+| Orchestrator | Handoffs and phase status (coordination only; no dedicated artifact) | — |
 | Verifier | `VERIFIER REPORT` (ephemeral, not persisted) | — |
 
 ## MCP usage
 
-- `Sourcebot`: primary MCP for reconstruction work — repository structure, symbol lookup, references, and code-intelligence tasks
+- `CodeGraphContext`: primary MCP for reconstruction work — repository structure, symbol lookup, callers/callees, call chains, and code-intelligence tasks over the indexed code graph
 - `Context7`: primary MCP for target-stack planning and implementation — framework, package, library, and best-practice documentation
 
 Do not model these MCPs as skills. They are external context/access layers.
 
-Keep secrets such as Sourcebot API keys out of tracked repo files. Use `opencode.local.jsonc` for local-only overrides. Use the env key `SOURCEBOT_BEARER_TOKEN` for Sourcebot auth.
+`CodeGraphContext` runs locally via Docker and needs no API key. Keep any secrets out of tracked repo files and use `opencode.local.jsonc` for local-only overrides.
 
 ## Working rules
 
 - Keep the workflow spec-first: do not jump from analysis straight to implementation.
 - Keep the migration slice bounded and explicit.
-- Keep the Orchestrator focused on orchestration only: it may route work, enforce gates, and maintain coordination artifacts such as `SPECS.md`, but it must not draft stage artifacts on behalf of specialist roles.
-- Have workflow artifacts live under `target/specs/` unless the user explicitly requests a different location.
-- Store `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md` under `target/specs/<use-case-slug>/` and store shared `ARCHITECTURE.md` under `target/specs/`.
+- Keep the Orchestrator focused on orchestration only: it routes work, enforces gates, and tracks handoffs and phase status without a dedicated specification index. It must not draft stage artifacts on behalf of specialist roles. Use the Analyzer-owned `USE-CASES.md` as the functionality index and discover specifications directly under `specs/<slug>/SPEC.md`.
+- Have workflow artifacts live under the repository-root `specs/` folder unless the user explicitly requests a different location. All `specs/...` paths in this repository are relative to the repository root.
+- Keep the two root folders strictly separated: `specs/` holds documentation artifacts only, `target/` holds the generated Go application only. Never write specs, plans, or task lists under `target/`, and never write Go source under `specs/`.
+- Store `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md` under `specs/<use-case-slug>/` and store shared `ARCHITECTURE.md` under `specs/`.
+- Each use-case folder contains one `SPEC.md`, one corresponding `PLAN.md`, and one corresponding `TASKS.md`. Multiple user stories inside a specification share that plan and task list. `PLAN.md` defines the work packages, order, dependencies, and verification strategy; `TASKS.md` decomposes those packages into small coding tasks with concrete files and acceptance checks.
 - Treat Go as the default target reimplementation language unless the user explicitly requests another language.
 - Use Context7 wherever current framework, package, library, or best-practice documentation is needed for planning or implementation.
 - When `USE-CASES.md` defines multiple functionality items, let the Orchestrator fan out one `Spec-Writer` per functionality item in the background.
@@ -106,12 +110,18 @@ keep them separate:
   (`identical` / `compatible` / `out-of-scope`); claiming "same results" while
   undeclared `compatible`/`out-of-scope` rows exist is a defect.
 
-## Sourcebot bootstrap
+## CodeGraphContext bootstrap
+
+Build the image and index `source/` into the shared `cgc-data` volume:
 
 ```bash
-curl -o docker-compose.yml https://raw.githubusercontent.com/sourcebot-dev/sourcebot/main/docker-compose.yml
-docker compose up -d
+docker compose up -d --build
 ```
+
+The MCP server is registered in `opencode.jsonc` under the key `codegraphcontext`
+and starts its own container against the same volume. Start OpenCode from the
+repository root so the configured `./source` mount resolves. Re-index and reset
+commands are documented in `CGC.md`.
 
 ## Context7 bootstrap
 

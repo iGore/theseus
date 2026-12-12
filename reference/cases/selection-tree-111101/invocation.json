@@ -1,0 +1,50 @@
+{
+  "id": "selection-tree-111101",
+  "flags": [
+    "--production",
+    "--development",
+    "--direct",
+    "--unknown",
+    "--excludePrivatePackages"
+  ],
+  "tags": [
+    "selection-product",
+    "tree",
+    "production",
+    "development",
+    "direct",
+    "unknown",
+    "excludePrivatePackages"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--production",
+    "--development",
+    "--direct",
+    "--unknown",
+    "--excludePrivatePackages"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/selection-tree-111101/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/selection-tree-111101/stdout.bin",
+  "stderr": "cases/selection-tree-111101/stderr.bin",
+  "exit_file": "cases/selection-tree-111101/exit.json",
+  "generated_files": []
+}

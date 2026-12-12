@@ -1,0 +1,15 @@
+{
+  "dev-only@1.0.0": {
+    "licenses": "ISC",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/dev-only"
+  },
+  "extraneous@1.0.0": {
+    "licenses": "WTFPL",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/extraneous"
+  },
+  "reference-root@1.0.0": {
+    "licenses": "MIT",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph"
+  }
+}
+

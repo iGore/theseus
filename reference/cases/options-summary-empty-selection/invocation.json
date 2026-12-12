@@ -1,0 +1,42 @@
+{
+  "id": "options-summary-empty-selection",
+  "flags": [
+    "--summary",
+    "--packages",
+    "does-not-exist@1.0.0"
+  ],
+  "tags": [
+    "option-value",
+    "summary",
+    "empty-selection"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--summary",
+    "--packages",
+    "does-not-exist@1.0.0"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/options-summary-empty-selection/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/options-summary-empty-selection/stdout.bin",
+  "stderr": "cases/options-summary-empty-selection/stderr.bin",
+  "exit_file": "cases/options-summary-empty-selection/exit.json",
+  "generated_files": []
+}

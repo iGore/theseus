@@ -1,0 +1,35 @@
+{
+  "id": "cwd-markdown",
+  "flags": [
+    "--markdown"
+  ],
+  "tags": [
+    "cwd-default",
+    "markdown"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": false,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--markdown"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/cwd-markdown/stdout.bin",
+  "stderr": "cases/cwd-markdown/stderr.bin",
+  "exit_file": "cases/cwd-markdown/exit.json",
+  "generated_files": []
+}

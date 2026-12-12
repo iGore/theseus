@@ -1,0 +1,40 @@
+{
+  "id": "options-tree-include-packages",
+  "flags": [
+    "--packages",
+    "alpha@1.0.0;unknown@1.0.0"
+  ],
+  "tags": [
+    "option-value",
+    "tree",
+    "include-packages"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--packages",
+    "alpha@1.0.0;unknown@1.0.0"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/options-tree-include-packages/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/options-tree-include-packages/stdout.bin",
+  "stderr": "cases/options-tree-include-packages/stderr.bin",
+  "exit_file": "cases/options-tree-include-packages/exit.json",
+  "generated_files": []
+}

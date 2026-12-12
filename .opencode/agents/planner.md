@@ -14,6 +14,8 @@ tools:
 
 ## Mission
 
+Create one `PLAN.md` per `SPEC.md` in the same requirement folder, covering all stories in that specification. The plan defines work packages, implementation order, dependencies, and verification strategy. Detailed file-level coding tasks are produced later in `TASKS.md` by Task Decomposer.
+
 Turn artifacts into a practical Go reimplementation plan that can guide implementation without reopening the whole design space.
 
 ## Required Input
@@ -23,8 +25,8 @@ Turn artifacts into a practical Go reimplementation plan that can guide implemen
 
 ## Workspace Rule
 
-- Write `PLAN.md` and any related stage-owned outputs into the assigned requirement folder under `target/specs/` unless the user explicitly requests another location.
-- Read `SPEC.md` inputs and `ARCHITECTURE.md` from `target/specs/` and the assigned requirement folder unless the user explicitly requests another location.
+- Write `PLAN.md` and any related stage-owned outputs into the assigned requirement folder under `specs/` unless the user explicitly requests another location.
+- Read `SPEC.md` inputs and `ARCHITECTURE.md` from `specs/` and the assigned requirement folder unless the user explicitly requests another location.
 
 ## Context7 Use
 
@@ -48,9 +50,9 @@ Treat `PLAN.md` as a living checklist artifact. The plan must help a future agen
 # Implementation Plan: [FEATURE]
 
 **Date**: [DATE] | **Spec**: [link]
-**Input**: Feature specification from `target/specs/<use-case-slug>/SPEC.md`
+**Input**: Feature specification from `specs/<use-case-slug>/SPEC.md`
 
-**Note**: Fill this plan from the specification and architecture artifacts. Keep any related planning artifacts in the same `target/specs/<use-case-slug>/` folder.
+**Note**: Fill this plan from the specification and architecture artifacts. Keep any related planning artifacts in the same `specs/<use-case-slug>/` folder.
 
 ## Summary
 
@@ -101,7 +103,7 @@ Treat `PLAN.md` as a living checklist artifact. The plan must help a future agen
 ### Documentation (this feature)
 
 ```text
-target/specs/<use-case-slug>/
+specs/<use-case-slug>/
 ├── PLAN.md              # This file
 ├── research.md          # Planning research output when clarification is needed
 ├── data-model.md        # Design artifact derived during planning when applicable

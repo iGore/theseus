@@ -1,0 +1,8 @@
+Found error
+Error: No packages found in this path..
+    at /private/tmp/theseus-source-reference-auha11ht/lib/index.js:354:19
+    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:142:5
+    at next (/private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:189:14)
+    at /private/tmp/theseus-source-reference-auha11ht/node_modules/read-installed/read-installed.js:173:14
+    at callback (/private/tmp/theseus-source-reference-auha11ht/node_modules/graceful-fs/polyfills.js:306:20)
+    at FSReqCallback.oncomplete (node:fs:195:21)

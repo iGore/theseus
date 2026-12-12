@@ -1,0 +1,42 @@
+{
+  "id": "options-json-fail-multiple",
+  "flags": [
+    "--json",
+    "--failOn",
+    "ISC;MIT"
+  ],
+  "tags": [
+    "option-value",
+    "json",
+    "fail-multiple"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--json",
+    "--failOn",
+    "ISC;MIT"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/options-json-fail-multiple/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 1,
+  "stdout": "cases/options-json-fail-multiple/stdout.bin",
+  "stderr": "cases/options-json-fail-multiple/stderr.bin",
+  "exit_file": "cases/options-json-fail-multiple/exit.json",
+  "generated_files": []
+}

@@ -1,0 +1,155 @@
+├─ @scope/pkg@1.0.0
+│  ├─ licenses: (MIT OR Apache-2.0)
+│  ├─ name: @scope/pkg
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ alpha@1.0.0
+│  ├─ licenses: MIT
+│  ├─ name: alpha
+│  ├─ version: 1.0.0
+│  ├─ description: A "quoted", component
+with newline
+│  ├─ licenseFile: node_modules/alpha/LICENSE
+│  ├─ licenseText: Copyright 2026 Example Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy.
+"Quoted" license text.
+│  ├─ copyright: Copyright 2026 Example Authors
+│  └─ noticeFile: node_modules/alpha/NOTICE
+├─ apache@1.0.0
+│  ├─ licenses: Apache*
+│  ├─ name: apache
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ bsd@1.0.0
+│  ├─ licenses: BSD*
+│  ├─ name: bsd
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ custom@1.0.0
+│  ├─ licenses: Custom: custom.txt
+│  ├─ name: custom
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ dev-only@1.0.0
+│  ├─ licenses: ISC
+│  ├─ name: dev-only
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ extraneous@1.0.0
+│  ├─ licenses: WTFPL
+│  ├─ name: extraneous
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ from-file@1.0.0
+│  ├─ licenses: MIT*
+│  ├─ name: from-file
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: node_modules/from-file/LICENSE
+│  ├─ licenseText: Permission is hereby granted, free of charge, to any person obtaining a copy.
+│  └─ copyright: 
+├─ from-readme@1.0.0
+│  ├─ licenses: BSD*
+│  ├─ name: from-readme
+│  ├─ version: 1.0.0
+│  ├─ description: Redistribution and use in source and binary forms, with or without modification.
+│  ├─ licenseFile: node_modules/from-readme/README.md
+│  ├─ licenseText: # Component
+
+Redistribution and use in source and binary forms, with or without modification.
+│  └─ copyright: 
+├─ gpl@1.0.0
+│  ├─ licenses: GPL-3.0*
+│  ├─ name: gpl
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ isc@1.0.0
+│  ├─ licenses: ISC*
+│  ├─ name: isc
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ lgpl@1.0.0
+│  ├─ licenses: LGPL-2.1*
+│  ├─ name: lgpl
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ multi@1.0.0
+│  ├─ licenses
+│  │  ├─ 0: MIT
+│  │  └─ 1: Apache-2.0
+│  ├─ name: multi
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ nested@1.0.0
+│  ├─ licenses: Apache-2.0
+│  ├─ name: nested
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ private-pkg@1.0.0
+│  ├─ licenses: UNLICENSED
+│  ├─ private: true
+│  ├─ name: private-pkg
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ public-domain@1.0.0
+│  ├─ licenses: Public Domain
+│  ├─ name: public-domain
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ reference-root@1.0.0
+│  ├─ licenses: MIT
+│  ├─ name: reference-root
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+└─ unknown@1.0.0
+   ├─ licenses: UNKNOWN
+   ├─ name: unknown
+   ├─ version: 1.0.0
+   ├─ description: (missing)
+   ├─ licenseFile: 
+   ├─ licenseText: 
+   └─ copyright: 
+

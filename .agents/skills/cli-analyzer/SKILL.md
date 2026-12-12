@@ -2,7 +2,7 @@
 name: cli-analyzer
 description: >
   Use this skill when the source module under analysis is a command-line tool.
-  It extends the Sourcebot skill with CLI-specific reconstruction focus:
+  It extends the CodeGraphContext skill with CLI-specific reconstruction focus:
   entry points, flag and argument parsing, subcommand dispatch, environment
   variables, exit codes, and dependency-ordered requirements. Use it to ensure
   the USE-CASES.md captures the CLI surface in the order downstream

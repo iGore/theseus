@@ -1,0 +1,8 @@
+{
+  "name": "missing-installed",
+  "version": "1.0.0",
+  "license": "MIT",
+  "dependencies": {
+    "not-installed": "1.0.0"
+  }
+}

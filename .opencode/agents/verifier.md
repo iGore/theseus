@@ -22,7 +22,8 @@ Return a structured PASS or FAIL report. Do not coordinate, implement, or fix �
 ## Required Input
 
 - Phase to verify: `1`, `2`, `3`, or `all`
-- Base path for artifacts (default: `target/specs/`)
+- Base path for artifacts (default: repository-root `specs/`)
+- Base path for generated Go code: repository-root `target/`
 
 ## Verification Protocol
 
@@ -37,7 +38,7 @@ For each check:
 
 ### 1.1 ANALYSIS.md
 
-- [ ] `target/specs/ANALYSIS.md` exists
+- [ ] `specs/ANALYSIS.md` exists
 - [ ] Contains section `## Scope` (non-empty)
 - [ ] Contains section `## Entry Points` (non-empty)
 - [ ] Contains section `## Function Inventory` (non-empty)
@@ -48,7 +49,7 @@ For each check:
 
 ### 1.2 USE-CASES.md
 
-- [ ] `target/specs/USE-CASES.md` exists
+- [ ] `specs/USE-CASES.md` exists
 - [ ] Every listed item has a stable ID (e.g. `F-001`)
 - [ ] Every listed item has an explicit status: `ready` or `blocked` — no blank status
 - [ ] Every listed item has a non-empty slug
@@ -58,7 +59,7 @@ For each check:
 
 For every item marked `ready` in `USE-CASES.md`:
 
-- [ ] `target/specs/<slug>/SPEC.md` exists
+- [ ] `specs/<slug>/SPEC.md` exists
 - [ ] Contains `## Scope` (non-empty)
 - [ ] Contains at least one `### User Story` section
 - [ ] Contains at least one Gherkin scenario (`**Given**` / `**When**` / `**Then**`)
@@ -68,11 +69,6 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Contains `## Assumptions`
 - [ ] Does NOT contain `[NEEDS CLARIFICATION]` without a corresponding open decision entry
 
-### 1.4 SPECS.md
-
-- [ ] `target/specs/SPECS.md` exists
-- [ ] Lists every slug folder that corresponds to a `ready` item in `USE-CASES.md`
-
 **Phase 1 result**: all checks pass → Phase 1 complete. Any fail → return to Phase 1.
 
 ---
@@ -81,7 +77,7 @@ For every item marked `ready` in `USE-CASES.md`:
 
 ### 2.1 ARCHITECTURE.md
 
-- [ ] `target/specs/ARCHITECTURE.md` exists
+- [ ] `specs/ARCHITECTURE.md` exists
 - [ ] Contains `## Technical Context` (non-empty — language, framework, storage, constraints)
 - [ ] Contains `## Structure Decision` (non-empty — package layout)
 - [ ] Contains `## Package Decisions` with at least one entry including a documented reason
@@ -91,9 +87,9 @@ For every item marked `ready` in `USE-CASES.md`:
 
 ### 2.2 PLAN.md — per use-case folder
 
-For every folder listed in `SPECS.md`:
+For every `ready` item in `USE-CASES.md`, resolve its slug to `specs/<slug>/`:
 
-- [ ] `target/specs/<slug>/PLAN.md` exists
+- [ ] `specs/<slug>/PLAN.md` exists
 - [ ] Contains at least one work package
 - [ ] Every work package has an explicit `Depends:` note
 - [ ] No work package is marked `NEEDS CLARIFICATION` without a blocker note
@@ -108,7 +104,7 @@ For every folder listed in `SPECS.md`:
 
 For every folder with a `PLAN.md`:
 
-- [ ] `target/specs/<slug>/TASKS.md` exists
+- [ ] `specs/<slug>/TASKS.md` exists
 - [ ] Contains `## Task Summary` table
 - [ ] Every task line follows the format `- [ ] T001 ...` or `- [x] T001 ...`
 - [ ] Every task has an explicit `Depends:` note
@@ -119,7 +115,7 @@ For every folder with a `PLAN.md`:
 
 For every folder with a `TASKS.md`:
 
-- [ ] `target/specs/<slug>/BUILD.md` exists
+- [ ] `specs/<slug>/BUILD.md` exists
 - [ ] Contains at least one verification evidence entry
 - [ ] Does NOT contain unresolved `NEEDS CLARIFICATION` markers
 

@@ -1,0 +1,1 @@
+--failOn and --onlyAllow can not be used at the same time. Choose one or the other.

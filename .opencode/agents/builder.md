@@ -24,9 +24,10 @@ Implement a small, traceable Go target-code slice for the project PoC from artif
 
 ## Workspace Rule
 
-- Write `BUILD.md` and any related stage-owned outputs into the assigned use-case folder under `target/specs/` unless the user explicitly requests another location.
-- Implement generated target-code outputs inside `target/` unless the user explicitly requests another location.
-- Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `target/specs/` and the assigned use-case folder unless the user explicitly requests another location.
+- Write `BUILD.md` and any related stage-owned outputs into the assigned use-case folder under `specs/` unless the user explicitly requests another location.
+- Implement generated target-code outputs inside the repository-root `target/` folder unless the user explicitly requests another location.
+- Keep documentation artifacts out of `target/`: `BUILD.md` and all other stage artifacts belong under the repository-root `specs/` folder.
+- Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `specs/` and the assigned use-case folder unless the user explicitly requests another location.
 - When `PLAN.md` or `TASKS.md` exist, update the relevant checklist items as work completes instead of leaving status tracking stale.
 
 ## Context7 Use

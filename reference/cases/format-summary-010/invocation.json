@@ -1,0 +1,43 @@
+{
+  "id": "format-summary-010",
+  "flags": [
+    "--summary",
+    "--customPath",
+    "{inputs}/custom.json",
+    "--no-color"
+  ],
+  "tags": [
+    "format-product",
+    "summary"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--summary",
+    "--customPath",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/custom.json",
+    "--no-color"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/format-summary-010/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/format-summary-010/stdout.bin",
+  "stderr": "cases/format-summary-010/stderr.bin",
+  "exit_file": "cases/format-summary-010/exit.json",
+  "generated_files": []
+}

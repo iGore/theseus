@@ -19,13 +19,13 @@ Turn specification artifacts into a Go target architecture and implementation pl
 
 ## Required Input
 
-- `SPEC.md` from one or more requirement folders under `target/specs/`
+- `SPEC.md` from one or more requirement folders under `specs/`
 - `ANALYSIS.md` when needed for source constraints
 
 ## Workspace Rule
 
-- Read `SPEC.md` inputs from requirement folders under `target/specs/` unless the user explicitly requests another location.
-- Write `ARCHITECTURE.md` and any related stage-owned outputs into `target/specs/` unless the user explicitly requests another location.
+- Read `SPEC.md` inputs from requirement folders under `specs/` unless the user explicitly requests another location.
+- Write `ARCHITECTURE.md` and any related stage-owned outputs into `specs/` unless the user explicitly requests another location.
 
 ## Context7 Use
 

@@ -1,0 +1,27 @@
+{
+  "name": "reference-root",
+  "version": "1.0.0",
+  "license": "MIT",
+  "dependencies": {
+    "alpha": "1.0.0",
+    "unknown": "1.0.0",
+    "private-pkg": "1.0.0",
+    "from-file": "1.0.0",
+    "from-readme": "1.0.0",
+    "multi": "1.0.0",
+    "custom": "1.0.0",
+    "gpl": "1.0.0",
+    "lgpl": "1.0.0",
+    "apache": "1.0.0",
+    "isc": "1.0.0",
+    "bsd": "1.0.0",
+    "public-domain": "1.0.0",
+    "@scope/pkg": "1.0.0"
+  },
+  "devDependencies": {
+    "dev-only": "1.0.0"
+  },
+  "optionalDependencies": {
+    "missing-optional": "1.0.0"
+  }
+}

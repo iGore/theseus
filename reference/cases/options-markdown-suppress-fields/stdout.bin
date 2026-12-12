@@ -1,0 +1,145 @@
+ - **[@scope/pkg@1.0.0](undefined)**
+    - licenses: (MIT OR Apache-2.0)
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[alpha@1.0.0](undefined)**
+    - licenses: MIT
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[apache@1.0.0](undefined)**
+    - licenses: Apache*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[bsd@1.0.0](undefined)**
+    - licenses: BSD*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[custom@1.0.0](undefined)**
+    - licenses: Custom: custom.txt
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[dev-only@1.0.0](undefined)**
+    - licenses: ISC
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[extraneous@1.0.0](undefined)**
+    - licenses: WTFPL
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[from-file@1.0.0](undefined)**
+    - licenses: MIT*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[from-readme@1.0.0](undefined)**
+    - licenses: BSD*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[gpl@1.0.0](undefined)**
+    - licenses: GPL-3.0*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[isc@1.0.0](undefined)**
+    - licenses: ISC*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[lgpl@1.0.0](undefined)**
+    - licenses: LGPL-2.1*
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[multi@1.0.0](undefined)**
+    - licenses: MIT,Apache-2.0
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[nested@1.0.0](undefined)**
+    - licenses: Apache-2.0
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[private-pkg@1.0.0](undefined)**
+    - licenses: UNLICENSED
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[public-domain@1.0.0](undefined)**
+    - licenses: Public Domain
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[reference-root@1.0.0](undefined)**
+    - licenses: MIT
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+ - **[unknown@1.0.0](undefined)**
+    - licenses: UNKNOWN
+    - path: undefined
+    - licenseFile: undefined
+    - repository: undefined
+    - publisher: undefined
+    - email: undefined
+    - url: undefined
+

@@ -1,7 +1,0 @@
-{
-  "name": "probe-private",
-  "version": "1.0.0",
-  "path": "<ROOT>",
-  "private": true,
-  "license": "MIT"
-}

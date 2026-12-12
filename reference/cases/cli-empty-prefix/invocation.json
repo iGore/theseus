@@ -1,0 +1,41 @@
+{
+  "id": "cli-empty-prefix",
+  "flags": [
+    "--csv",
+    "--csvComponentPrefix",
+    ""
+  ],
+  "tags": [
+    "cli-edge",
+    "empty-prefix"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+    "--csv",
+    "--csvComponentPrefix",
+    ""
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/cli-empty-prefix/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/cli-empty-prefix/stdout.bin",
+  "stderr": "cases/cli-empty-prefix/stderr.bin",
+  "exit_file": "cases/cli-empty-prefix/exit.json",
+  "generated_files": []
+}

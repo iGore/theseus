@@ -1,6 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "orchestrator",
+  "plugins": ["@langfuse/opencode-observability-plugin@latest"],
   "mcp": {
     "context7": {
       "type": "local",
@@ -11,10 +12,27 @@
         "@upstash/context7-mcp"
       ]
     },
-    "sourcebot": {
-      "type": "remote",
+    "codegraphcontext": {
+      "type": "local",
       "enabled": true,
-      "url": "http://localhost:3000/api/mcp"
+      // CodeGraphContext als MCP-Server via Docker (Image: cgc:local, siehe Dockerfile / CGC.md).
+      // Nutzt dasselbe Volume (cgc-data) und denselben Source (./source) wie die
+      // Compose-Indexierung. cwd "." => opencode aus dem Repo-Root starten.
+      "cwd": ".",
+      "timeout": 60000,
+      "command": [
+        "docker",
+        "run",
+        "-i",
+        "--rm",
+        "-v",
+        "./source:/workspace",
+        "-v",
+        "cgc-data:/home/cgc/.codegraphcontext",
+        "-e",
+        "CGC_MODE=mcp",
+        "cgc:local"
+      ]
     },
     "websearch": {
       "enabled": false

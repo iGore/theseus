@@ -1,0 +1,50 @@
+├─ @scope/pkg@1.0.0
+│  └─ licenses: (MIT OR Apache-2.0)
+├─ alpha@1.0.0
+│  ├─ licenses: MIT
+│  ├─ licenseText: Copyright 2026 Example Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy.
+"Quoted" license text.
+│  ├─ copyright: Copyright 2026 Example Authors
+│  └─ noticeFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/NOTICE
+├─ apache@1.0.0
+│  └─ licenses: Apache*
+├─ bsd@1.0.0
+│  └─ licenses: BSD*
+├─ custom@1.0.0
+│  └─ licenses: Custom: custom.txt
+├─ dev-only@1.0.0
+│  └─ licenses: ISC
+├─ extraneous@1.0.0
+│  └─ licenses: WTFPL
+├─ from-file@1.0.0
+│  ├─ licenses: MIT*
+│  └─ licenseText: Permission is hereby granted, free of charge, to any person obtaining a copy.
+├─ from-readme@1.0.0
+│  ├─ licenses: BSD*
+│  └─ licenseText: # Component
+
+Redistribution and use in source and binary forms, with or without modification.
+├─ gpl@1.0.0
+│  └─ licenses: GPL-3.0*
+├─ isc@1.0.0
+│  └─ licenses: ISC*
+├─ lgpl@1.0.0
+│  └─ licenses: LGPL-2.1*
+├─ multi@1.0.0
+│  └─ licenses
+│     ├─ 0: MIT
+│     └─ 1: Apache-2.0
+├─ nested@1.0.0
+│  └─ licenses: Apache-2.0
+├─ private-pkg@1.0.0
+│  ├─ licenses: UNLICENSED
+│  └─ private: true
+├─ public-domain@1.0.0
+│  └─ licenses: Public Domain
+├─ reference-root@1.0.0
+│  └─ licenses: MIT
+└─ unknown@1.0.0
+   └─ licenses: UNKNOWN
+

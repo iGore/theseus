@@ -19,18 +19,18 @@ Turn Analyzer artifacts into a clear, testable, source-grounded technical specif
 
 ## Required Input
 
-- `target/specs/ANALYSIS.md`
-- `target/specs/USE-CASES.md`
+- `specs/ANALYSIS.md`
+- `specs/USE-CASES.md`
 - user request
 
 ## Workspace Rule
 
-- Write stage-owned spec outputs into a dedicated requirement folder under `target/specs/` unless the user explicitly requests another location.
-- When invoked for one extracted requirement, create `target/specs/<use-case-slug>/` and write exactly one `SPEC.md` there.
+- Write stage-owned spec outputs into a dedicated requirement folder under `specs/` unless the user explicitly requests another location.
+- When invoked for one extracted requirement, create `specs/<use-case-slug>/` and write exactly one `SPEC.md` there.
 
 ## Skill Use
 
-- Explicitly use the `sourcebot` skill when grounding requirements, traceability, and source-backed specification claims.
+- Explicitly use the `codegraphcontext` skill when grounding requirements, traceability, and source-backed specification claims.
 
 ## Specification Template
 
@@ -219,11 +219,11 @@ differential-parity baseline, e.g.:*
 ## Output Rules
 
 - Keep the specification minimal but implementation-ready.
-- Use Sourcebot-backed source evidence for reconstruction claims.
+- Use CodeGraphContext-backed source evidence for reconstruction claims.
 - Use Context7 only when target-technology documentation is genuinely needed.
 - Mark unclear points explicitly instead of filling gaps with guesswork.
 - Base the spec on the assigned functionality item from `USE-CASES.md` and its supporting context from `ANALYSIS.md`.
-- Record relevant files for that requirement inside its `target/specs/<use-case-slug>/` folder.
+- Record relevant files for that requirement inside its `specs/<use-case-slug>/` folder.
 - For any output-producing or value-transforming slice, the `Output Contract`
   and/or `Algorithm Fidelity` sections are mandatory and MUST use exact values
   and a cited golden baseline — never a prose description of the format.

@@ -1,0 +1,45 @@
+{
+  "apache@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/apache",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/apache"
+  },
+  "bsd@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/bsd",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/bsd"
+  },
+  "from-file@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file",
+    "licenseFile": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file/LICENSE"
+  },
+  "from-readme@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme",
+    "licenseFile": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme/README.md"
+  },
+  "gpl@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/gpl",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/gpl"
+  },
+  "isc@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/isc",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/isc"
+  },
+  "lgpl@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/lgpl",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/lgpl"
+  },
+  "unknown@1.0.0": {
+    "licenses": "UNKNOWN",
+    "dependencyPath": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/unknown",
+    "path": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/unknown"
+  }
+}
+

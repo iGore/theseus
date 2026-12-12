@@ -14,6 +14,8 @@ tools:
 
 ## Mission
 
+Create one `TASKS.md` for the matching `SPEC.md` and `PLAN.md` in the same requirement folder, covering the specification's stories in that single task list. Refine the plan's work packages into small executable coding tasks with concrete file paths and acceptance checks; do not create a separate task list for each story.
+
 Convert the migration plan into bounded, dependency-ordered Go implementation tasks that the Builder can execute with minimal ambiguity. Tasks must be organized by user-story priority from SPEC artifacts, carry strict formatting, and produce a single traceable artifact.
 
 ## Required Input
@@ -24,8 +26,8 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 
 ## Workspace Rule
 
-- Write `TASKS.md` and any related stage-owned outputs into the assigned requirement folder under `target/specs/` unless the user explicitly requests another location.
-- Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `target/specs/` and the assigned requirement folder unless the user explicitly requests another location.
+- Write `TASKS.md` and any related stage-owned outputs into the assigned requirement folder under `specs/` unless the user explicitly requests another location.
+- Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `specs/` and the assigned requirement folder unless the user explicitly requests another location.
 
 ## Context7 Use
 
@@ -49,14 +51,14 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 ### 4. Artifact Loading
 
 - Load the following artifacts as the task-generation baseline:
-  - `target/specs/<use-case-slug>/PLAN.md` — ordered migration plan with work packages
-  - `target/specs/<use-case-slug>/SPEC.md` — specification with prioritized user stories
-  - `target/specs/ARCHITECTURE.md` — architecture decisions and constraints
+  - `specs/<use-case-slug>/PLAN.md` — ordered migration plan with work packages
+  - `specs/<use-case-slug>/SPEC.md` — specification with prioritized user stories
+  - `specs/ARCHITECTURE.md` — architecture decisions and constraints
 - Load the following optional supporting artifacts when they exist:
-  - `target/specs/<use-case-slug>/research.md` — planning research output
-  - `target/specs/<use-case-slug>/data-model.md` — data-model design artifact
-  - `target/specs/<use-case-slug>/contracts/` — interface contracts
-  - `target/specs/<use-case-slug>/quickstart.md` — usage or validation walkthrough
+  - `specs/<use-case-slug>/research.md` — planning research output
+  - `specs/<use-case-slug>/data-model.md` — data-model design artifact
+  - `specs/<use-case-slug>/contracts/` — interface contracts
+  - `specs/<use-case-slug>/quickstart.md` — usage or validation walkthrough
 - If `/memory/constitution.md` exists, use it as additional task-generation context for project-level conventions and constraints.
 
 ### 5. Dependency Analysis

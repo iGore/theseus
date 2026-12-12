@@ -1,0 +1,16 @@
+├─ MIT: 2
+├─ BSD*: 2
+├─ (MIT OR Apache-2.0): 1
+├─ Apache*: 1
+├─ Custom: custom.txt: 1
+├─ ISC: 1
+├─ WTFPL: 1
+├─ MIT*: 1
+├─ GPL-3.0*: 1
+├─ ISC*: 1
+├─ LGPL-2.1*: 1
+├─ MIT,Apache-2.0: 1
+├─ Apache-2.0: 1
+├─ UNLICENSED: 1
+├─ Public Domain: 1
+└─ UNKNOWN: 1

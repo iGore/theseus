@@ -1,0 +1,38 @@
+{
+  "id": "input-summary-empty-package",
+  "flags": [
+    "--summary"
+  ],
+  "tags": [
+    "input-edge",
+    "summary",
+    "empty-package"
+  ],
+  "fixture": "empty-package",
+  "extra_env": {},
+  "explicit_start": true,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--start",
+    "/Users/igorbesel/Projekte/theseus/reference/inputs/empty-package",
+    "--summary"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/cases/input-summary-empty-package/work",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/input-summary-empty-package/stdout.bin",
+  "stderr": "cases/input-summary-empty-package/stderr.bin",
+  "exit_file": "cases/input-summary-empty-package/exit.json",
+  "generated_files": []
+}

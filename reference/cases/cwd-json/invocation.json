@@ -1,0 +1,35 @@
+{
+  "id": "cwd-json",
+  "flags": [
+    "--json"
+  ],
+  "tags": [
+    "cwd-default",
+    "json"
+  ],
+  "fixture": "graph",
+  "extra_env": {},
+  "explicit_start": false,
+  "argv": [
+    "/opt/homebrew/bin/node",
+    "/private/tmp/theseus-source-reference-auha11ht/bin/license-checker",
+    "--json"
+  ],
+  "cwd": "/Users/igorbesel/Projekte/theseus/reference/inputs/graph",
+  "env": {
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+    "HOME": "/Users/igorbesel/Projekte/theseus/reference/environment/home",
+    "TMPDIR": "/Users/igorbesel/Projekte/theseus/reference/environment/tmp",
+    "LANG": "C",
+    "LC_ALL": "C",
+    "TZ": "UTC",
+    "TERM": "dumb"
+  },
+  "stdin": "empty",
+  "timeout_seconds": 15,
+  "exit_code": 0,
+  "stdout": "cases/cwd-json/stdout.bin",
+  "stderr": "cases/cwd-json/stderr.bin",
+  "exit_file": "cases/cwd-json/exit.json",
+  "generated_files": []
+}

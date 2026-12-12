@@ -4,12 +4,26 @@ Starter repository for the Theseus migration setup.
 
 The OpenCode agent definitions are now written in a `spec-kit`-inspired prompt-template style so each role has explicit inputs, outputs, and handoff gates.
 
+## Original-software reference
+
+The repository-root [`reference/`](reference/README.md) folder holds the one-time
+capture of the pinned original application: input fixtures, exact invocations,
+raw outputs, exit codes, generated files, and source/runtime/dependency provenance.
+Keep this baseline fixed. Comparison with the rewritten application is a later
+step and is not part of reference generation.
+
+Check the saved reference's integrity without running either application:
+
+```bash
+python3 scripts/record-reference.py verify --output reference
+```
+
 ## MCP Setup
 
 The repo uses two MCPs across Codex and OpenCode:
 
 - `Context7` for framework and library documentation
-- `Sourcebot` for repository and code-intelligence access via `http://localhost:3000/api/mcp`
+- `CodeGraphContext` for repository and code-intelligence access via a locally built Docker image (`cgc:local`)
 
 Add `Context7` for Codex with:
 
@@ -23,14 +37,22 @@ Current project assets:
 - `.opencode/agents/` for OpenCode agent definitions that mirror the Codex role set in Markdown frontmatter format
 - `opencode.jsonc` for OpenCode MCP and default-agent configuration
 - `.agents/skills/` for reusable Agent Skills directories (`skill-name/SKILL.md`)
-- `docker-compose.yml` and `config.json` for the Sourcebot bootstrap setup
+- `Dockerfile`, `docker-compose.yml`, `CGC.md` for the CodeGraphContext bootstrap setup (image build, indexing, usage notes)
+- `specs/` for all workflow artifacts (created by the agents)
+- `target/` for the generated Go application (created by the Builder)
 
-## Sourcebot check
+## CodeGraphContext check
 
-Start the local stack:
+Build the image and index `source/`:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
+```
+
+Verify the index:
+
+```bash
+docker compose run --rm cgc list
 ```
 
 ## Current subagent flow
@@ -63,19 +85,19 @@ The repo now ships the same migration roles for OpenCode under `.opencode/agents
 
 These prompts now follow a more template-oriented structure inspired by `github/spec-kit/templates`, with named stage artifacts such as `ANALYSIS.md`, `OVERVIEW.md`, `USE-CASES.md`, `SPEC.md`, `ARCHITECTURE`, `PLAN.md`, `TASKS.md`, and `BUILD.md`.
 
-`ANALYSIS.md`, `OVERVIEW.md`, `USE-CASES.md`, `ARCHITECTURE`, and `SPECS.md` are intended to live under `target/specs/`. Each functionality item gets its own use-case folder under `target/specs/<use-case-slug>/` containing `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md`.
+`ANALYSIS.md`, `OVERVIEW.md`, `USE-CASES.md`, and `ARCHITECTURE.md` are intended to live under the repository-root `specs/` folder, while the generated Go application lives under the repository-root `target/` folder. Each functionality item gets its own use-case folder under `specs/<use-case-slug>/` containing `SPEC.md`, `PLAN.md`, `TASKS.md`, and `BUILD.md`. The Analyzer-owned `USE-CASES.md` is the functionality index; the Orchestrator discovers specifications directly in those folders and tracks handoffs without a separate specification index.
 
 The Orchestrator fans out background `Spec-Writer` runs per functionality item from `USE-CASES.md`, then background `Planner` runs per use-case folder, and then background `Task Decomposer` runs per use-case plan. `PLAN.md` is the living checklist for planning progress, while `TASKS.md` is the execution checklist for the Builder. Go is the default target reimplementation language across Architect, Planner, Task Decomposer, and Builder, with Context7 used wherever current best-practice guidance is needed.
 
 The textual specification is the main handoff artifact between reconstruction and implementation. `AGENTS.md` acts as the shared rule layer across all roles, matching the thesis' emphasis on a persistent instruction artifact for build hints, conventions, and workflow guardrails.
 
-OpenCode MCP configuration is tracked in `opencode.jsonc` and mirrors the Codex setup with both `Context7` and `Sourcebot`:
+OpenCode MCP configuration is tracked in `opencode.jsonc` and mirrors the Codex setup with both `Context7` and `CodeGraphContext`:
 
 ```bash
 opencode mcp add context7 -- npx -y @upstash/context7-mcp
 ```
 
-`Sourcebot` is already configured in `opencode.jsonc` against the same local endpoint used by Codex.
+`CodeGraphContext` is already configured in `opencode.jsonc` and starts its MCP container via `docker run` against the shared `cgc-data` volume, so it sees the same graph as the CLI. Start OpenCode from the repository root so the configured `./source` mount resolves.
 
 For local OpenCode-only overrides, copy `opencode.local.jsonc.example` to the ignored `opencode.local.jsonc` and fill in local credentials there.
-Both Codex and OpenCode now use the shared secret name `SOURCEBOT_BEARER_TOKEN` for Sourcebot auth.
+`CodeGraphContext` runs entirely locally and needs no API key.

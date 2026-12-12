@@ -1,0 +1,155 @@
+├─ [2m@[22m[32mscope/pkg[39m
+│  ├─ licenses: (MIT OR Apache-2.0)
+│  ├─ name: @scope/pkg
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34malpha[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: MIT
+│  ├─ name: alpha
+│  ├─ version: 1.0.0
+│  ├─ description: A "quoted", component
+with newline
+│  ├─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/LICENSE
+│  ├─ licenseText: Copyright 2026 Example Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy.
+"Quoted" license text.
+│  ├─ copyright: Copyright 2026 Example Authors
+│  └─ noticeFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/NOTICE
+├─ [34mapache[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: Apache*
+│  ├─ name: apache
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mbsd[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: BSD*
+│  ├─ name: bsd
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mcustom[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: Custom: custom.txt
+│  ├─ name: custom
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mdev-only[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: ISC
+│  ├─ name: dev-only
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mextraneous[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: WTFPL
+│  ├─ name: extraneous
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mfrom-file[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: MIT*
+│  ├─ name: from-file
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file/LICENSE
+│  ├─ licenseText: Permission is hereby granted, free of charge, to any person obtaining a copy.
+│  └─ copyright: 
+├─ [34mfrom-readme[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: BSD*
+│  ├─ name: from-readme
+│  ├─ version: 1.0.0
+│  ├─ description: Redistribution and use in source and binary forms, with or without modification.
+│  ├─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme/README.md
+│  ├─ licenseText: # Component
+
+Redistribution and use in source and binary forms, with or without modification.
+│  └─ copyright: 
+├─ [34mgpl[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: GPL-3.0*
+│  ├─ name: gpl
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34misc[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: ISC*
+│  ├─ name: isc
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mlgpl[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: LGPL-2.1*
+│  ├─ name: lgpl
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mmulti[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses
+│  │  ├─ 0: MIT
+│  │  └─ 1: Apache-2.0
+│  ├─ name: multi
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mnested[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: Apache-2.0
+│  ├─ name: nested
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mprivate-pkg[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: [1m[31mUNLICENSED[39m[22m
+│  ├─ private: true
+│  ├─ name: private-pkg
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mpublic-domain[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: Public Domain
+│  ├─ name: public-domain
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+├─ [34mreference-root[39m[2m@[22m[32m1.0.0[39m
+│  ├─ licenses: MIT
+│  ├─ name: reference-root
+│  ├─ version: 1.0.0
+│  ├─ description: (missing)
+│  ├─ licenseFile: 
+│  ├─ licenseText: 
+│  └─ copyright: 
+└─ [34munknown[39m[2m@[22m[32m1.0.0[39m
+   ├─ licenses: [1m[31mUNKNOWN[39m[22m
+   ├─ name: unknown
+   ├─ version: 1.0.0
+   ├─ description: (missing)
+   ├─ licenseFile: 
+   ├─ licenseText: 
+   └─ copyright: 
+

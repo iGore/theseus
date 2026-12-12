@@ -1,0 +1,71 @@
+├─ @scope/pkg@1.0.0
+│  ├─ licenses: (MIT OR Apache-2.0)
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/@scope/pkg
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/@scope/pkg
+├─ alpha@1.0.0
+│  ├─ licenses: MIT
+│  ├─ repository: https://github.com/example/alpha
+│  ├─ publisher: Alice Example
+│  ├─ email: alice@example.invalid
+│  ├─ url: https://example.invalid/alice
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha
+│  ├─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha
+│  ├─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/LICENSE
+│  └─ noticeFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/NOTICE
+├─ apache@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/apache
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/apache
+├─ bsd@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/bsd
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/bsd
+├─ custom@1.0.0
+│  ├─ licenses: Custom: custom.txt
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/custom
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/custom
+├─ from-file@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file
+│  ├─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file
+│  └─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-file/LICENSE
+├─ from-readme@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme
+│  ├─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme
+│  └─ licenseFile: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/from-readme/README.md
+├─ gpl@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/gpl
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/gpl
+├─ isc@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/isc
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/isc
+├─ lgpl@1.0.0
+│  ├─ licenses: UNKNOWN
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/lgpl
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/lgpl
+├─ multi@1.0.0
+│  ├─ licenses
+│  │  ├─ 0: MIT
+│  │  └─ 1: Apache-2.0
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/multi
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/multi
+├─ nested@1.0.0
+│  ├─ licenses: Apache-2.0
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/node_modules/nested
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/alpha/node_modules/nested
+├─ public-domain@1.0.0
+│  ├─ licenses: Public Domain
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/public-domain
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/public-domain
+├─ reference-root@1.0.0
+│  ├─ licenses: MIT
+│  ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph
+│  └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph
+└─ unknown@1.0.0
+   ├─ licenses: UNKNOWN
+   ├─ dependencyPath: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/unknown
+   └─ path: /Users/igorbesel/Projekte/theseus/reference/inputs/graph/node_modules/unknown
+
