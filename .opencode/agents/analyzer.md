@@ -135,7 +135,7 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - `Domain Map`
 - `Flow Map`
 - `Dependency Notes`
-- `Source-Dependency Contracts` (documented input/output + worked examples per third-party lib whose behavior shapes output; see the `cli-analyzer` skill)
+- `Source-Dependency Contracts` (input/output contract + worked examples per third-party lib whose behavior shapes output, taken from the library's indexed code in `source/node_modules/` or its docs via Context7; a missing contract never blocks an item; see the `cli-analyzer` skill)
 - `Risk Map`
 - `Open Questions`
 - `Evidence Pointers`

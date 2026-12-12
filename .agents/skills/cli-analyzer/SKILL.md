@@ -134,7 +134,7 @@ each stage to the functionality slice that implements it. This ordered
 sequence is the input the Architect needs to define the Composition
 Root of the target system.
 
-### 9. Source-Dependency Behavior Contracts (documented I/O + examples)
+### 9. Source-Dependency Behavior Contracts (I/O contract + examples)
 
 When the source delegates non-trivial behavior to a third-party library, the
 output identity of the whole tool depends on that library's exact semantics.
@@ -151,19 +151,40 @@ URL normalizers). For each one, record:
 
 - **Name, version, and role**: the package as pinned in the source manifest,
   and the one behavior the tool relies on.
-- **Documented input contract**: accepted input shapes/types and relevant
-  options, taken from the library's own documentation/README — not guessed
-  from the call site. Cite the doc source.
-- **Documented output contract**: return shape, ordering guarantees, escaping
+- **Input contract**: accepted input shapes/types and relevant options,
+  taken from the library itself — not guessed from the call site. Cite the
+  source (see "Where library evidence comes from" below).
+- **Output contract**: return shape, ordering guarantees, escaping
   rules, sentinel/error values, and any whitespace/formatting it controls.
 - **Worked example (mandatory)**: at least one concrete `input → output`
   example for the relied-upon behavior, copied from the library's docs or
-  produced by exercising the library on a minimal input. Edge inputs
+  derived by tracing the library's indexed code on a minimal input (do not
+  install or run it). Edge inputs
   (empty, malformed, multi-value) should each get an example when they change
   the result. These examples are the contract the target must reproduce.
 - **Re-derivation risk**: a one-line note on how hard the behavior is to
   reproduce faithfully (trivial / moderate / standardized-and-deep). This
   feeds the Architect's replacement decision (see the `go-architect` skill).
+
+**Where library evidence comes from**, in this order:
+
+1. **The library's code in the graph.** The source's installed dependencies
+   (`source/node_modules/`) are indexed by CodeGraphContext at the pinned
+   versions: `File.source` holds each file's full text (including the
+   package's README and `package.json`), `Function.source` each function's
+   full body. Read the exact implementation the source calls.
+2. **The library's documentation** for the version pinned in the source
+   manifest, via Context7, or the README in the graph.
+
+Cite which one each contract entry rests on (`code: node_modules/<pkg>/<file>`
+or `docs: <source>`).
+
+**A library contract never blocks a functionality item.** If the documentation
+is thin or missing, derive the contract from the indexed library code and mark
+the entry `derived from code`. Only if neither code nor docs are available,
+record the call-site behavior, mark the entry `call-site only` with its
+re-derivation risk, and keep the item `ready`; list the gap under Open
+Questions instead of blocking.
 
 This section gives the Architect the evidence to decide whether to adopt an
 equivalent target-language library or reimplement, and gives the Spec-Writer

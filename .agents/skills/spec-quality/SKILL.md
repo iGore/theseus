@@ -53,7 +53,7 @@ supplements it with explicit acceptance criteria.
   validator, tree/table/markdown formatter, dependency-graph resolver) are named,
   with an FR requiring the reimplementation to match them
 - Each such dependency references the Analyzer's `## Source-Dependency Contracts`
-  entry (documented input/output) and the Architect's dependency decision
+  entry (input/output contract from library code or docs) and the Architect's dependency decision
   (adopt Go lib / faithful reimplementation / approximate)
 - **Concrete example outputs are always present**: every output/transformation
   requirement carries at least one worked `input → output` example (from the source
@@ -95,5 +95,5 @@ Before submitting the final `SPEC.md`, verify:
 - Do not pass a transform slice whose rule table is a "common cases" subset
 - Do not pass any output/transform requirement that lacks a concrete worked
   example output
-- Do not pass a replicated-dependency requirement that lacks a documented
-  input/output contract reference and an explicit architecture decision
+- Do not pass a replicated-dependency requirement that lacks an
+  input/output contract reference (from library code or docs) and an explicit architecture decision
