@@ -1,3 +1,11 @@
+---
+name: context7
+description: >
+  Use this skill when a role needs current framework, library, or package
+  documentation from the Context7 MCP to back architecture, planning, or
+  implementation decisions.
+---
+
 # Context7
 
 ## Purpose
@@ -62,6 +70,6 @@ Provide compact, traceable documentation support with:
 ## Guardrails
 
 - prefer official or high-authority documentation surfaced through Context7
-- do not use Context7 for repository reconstruction when Sourcebot is the better tool
+- do not use Context7 for repository reconstruction when CodeGraphContext is the better tool
 - do not expand scope beyond the agreed migration slice
 - keep documented facts separate from architecture or implementation decisions

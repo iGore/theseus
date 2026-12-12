@@ -3,9 +3,8 @@ name: orchestrator-completion
 description: >
   Use this skill before declaring any phase or the overall workflow complete.
   It defines explicit exit criteria for each phase gate and for the full
-  pipeline. The Orchestrator runs in a continuous verification loop: emit a
-  completion promise only after all checklist items pass, then run Oracle
-  verification before stopping. Do not rely on a subjective sense of "done".
+  pipeline. A phase counts as complete only when the Verifier's checklist for
+  it passes; a subjective sense of "done" does not count.
 ---
 
 # Orchestrator Completion
@@ -22,14 +21,11 @@ before the Orchestrator proceeds or stops.
 
 ## Completion Loop Protocol
 
-1. When you believe a phase or the workflow is complete, do **not** stop.
-2. Emit an internal completion promise: note that you believe the phase is done.
-3. Immediately run the Verifier checklist for that phase (checklist below).
-4. Only if **every item passes** may you treat the phase as complete.
-5. If any item fails, continue working rather than stopping or skipping.
-6. Repeat until the Verifier checklist passes for all phases.
+When you believe a phase is complete, have the Verifier run that phase's
+checklist below. Treat the phase as complete only when every item passes.
+Route each failing item back to the role that owns the artifact, then re-run
+the checklist. The workflow is complete when the Phase 3 checklist passes.
 
-The loop only ends after Phase 3 Verifier checklist confirms every item.
 The `steps` parameter in the agent profile ensures enough iterations to
 complete this loop without premature termination.
 
@@ -43,7 +39,6 @@ Invoke the Verifier for Phase 1. The Verifier checks each step granularly:
 - Every unconditional override identified in the Input-Field Inventory is surfaced as an explicit FR in the SPEC.md of the slice that owns the affected output field, not only in the slice that owns a flag of the same name
 - USE-CASES.md exists, every item has an ID, slug, and explicit status
 - Every `ready` item has a SPEC.md with Gherkin scenarios, FR entries with source references, and Success Criteria
-- SPECS.md lists all requirement folders
 
 **Checklist result**: Verifier returns PASS → Phase 1 complete. Any FAIL → continue Phase 1.
 
@@ -107,7 +102,7 @@ run cheap and likely to pass on the first try.
 ### Conformance Matrix (escape hatch when 100% parity is not the goal)
 
 If full byte-parity is explicitly out of scope, the project MUST declare this
-up front rather than discovering it at the gate. ARCHITECTURE.md (or SPECS.md)
+up front rather than discovering it at the gate. ARCHITECTURE.md
 carries a `## Conformance Matrix` listing, per mode/flag: `identical`,
 `compatible` (documented intentional difference), or `out-of-scope`. The golden
 gate then FAILs only on failing rows marked `identical`. Claiming "produces the

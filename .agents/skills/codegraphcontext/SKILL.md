@@ -1,0 +1,106 @@
+---
+name: codegraphcontext
+description: >
+  Use this skill for repository reconstruction with the CodeGraphContext MCP:
+  symbol lookup, callers/callees, call chains, dependency and dead-code
+  analysis over the indexed source/ graph.
+---
+
+# CodeGraphContext
+
+## Purpose
+
+Use this skill when a role needs repository reconstruction, symbol lookup, call-graph tracing, dependency analysis, or code-intelligence support from CodeGraphContext (CGC).
+
+This skill is a usage guide for the CodeGraphContext MCP. It does not replace CodeGraphContext as an external access layer.
+
+CGC indexes a local repository into a queryable code graph. Evidence therefore comes from graph queries over indexed code, not from full-text search over a hosted repository.
+
+## When to use
+
+- reconstruct a bounded source module
+- inspect repository structure and module boundaries
+- locate definitions, references, callers, callees, and class hierarchies
+- trace call chains from an entry point through the stages that produce output
+- detect dead code or complexity hotspots that shape the migration slice
+- gather traceable repository evidence for `ANALYSIS.md` or `SPEC.md`
+- trace requirements back to concrete code locations
+
+## Preconditions
+
+- The repository under analysis is mounted at `/workspace` inside the CGC container and indexed into the shared `cgc-data` volume.
+- If a query returns nothing, verify the index first with `list_indexed_repositories` before concluding that the code does not exist.
+- Bootstrap and re-index commands live in `CGC.md`.
+
+## Required inputs
+
+- bounded module or migration slice
+- repository or path scope when known
+- concrete question to answer
+- target artifact that will consume the evidence
+
+## Tool map
+
+Use the narrowest tool that answers the question:
+
+| Need | Tool |
+|---|---|
+| confirm what is indexed | `list_indexed_repositories`, `get_repository_stats` |
+| index or refresh a path | `add_code_to_graph`, `check_job_status`, `watch_directory` |
+| find code by keyword or symbol | `find_code` |
+| callers, callees, class hierarchy, dependencies | `analyze_code_relationships` |
+| precise or unusual graph question | `execute_cypher_query` (read-only) |
+| unused code in the slice | `find_dead_code` |
+| complexity hotspots | `calculate_cyclomatic_complexity`, `find_most_complex_functions` |
+| third-party package semantics | `add_package_to_graph` |
+
+## Workflow
+
+### 1. Bound the search
+
+- confirm the slice, package, directory, or symbol to inspect
+- confirm the repository is indexed before querying
+- avoid whole-repository exploration unless the task explicitly requires it
+
+### 2. Collect structure evidence
+
+- use `find_code` and `get_repository_stats` to map the relevant files
+- identify likely entry points, interfaces, models, and tests
+
+### 3. Collect symbol and relationship evidence
+
+- locate definitions for key functions, classes, types, routes, or commands with `find_code`
+- use `analyze_code_relationships` to trace callers, callees, and inheritance
+- follow the call chain from the entry point to the observable output for behavior-replacing rewrites
+- fall back to `execute_cypher_query` only when the higher-level tools cannot express the question
+
+### 4. Record evidence
+
+- capture file paths, symbols, and short factual notes
+- distinguish direct evidence from inferred conclusions
+- keep evidence tied to the current bounded slice
+
+### 5. Handoff cleanly
+
+- summarize only the evidence needed by the downstream artifact
+- include unresolved ambiguities as open questions
+
+## Expected outputs
+
+Provide compact, traceable evidence with:
+
+- bounded scope
+- key files and symbols
+- dependency or call-flow notes
+- source references
+- open questions or ambiguity notes
+
+## Guardrails
+
+- prefer CodeGraphContext evidence over intuition
+- do not invent behavior that is not visible in the repository context
+- treat an empty result as "not indexed or not matched", never as proof of absence
+- keep `execute_cypher_query` read-only; never mutate the graph to make a query fit
+- do not install or run the live source system to answer a reconstruction question
+- do not expand scope beyond the agreed migration slice
+- use Context7 separately for external package or framework documentation

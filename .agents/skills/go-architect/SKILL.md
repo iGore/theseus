@@ -56,7 +56,7 @@ The Composition Root section MUST include:
 - **Construction of each stage**: which concrete type implements each
   stage interface, where it is constructed, and which option fields
   configure it. Interfaces remain at the consumer side as required by
-  the Interface Design section above; the Composition Root names the
+  the Interface Design section below; the Composition Root names the
   concrete implementations chosen for the binary
 - **Flag-to-stage propagation table**: for every flag, subcommand,
   environment variable, or config-file option declared in the
@@ -65,9 +65,9 @@ The Composition Root section MUST include:
   an entry here are an architectural defect — they will be silently
   dropped at runtime
 - **Acceptance reference**: a link to the Golden Output Snippets in
-  ANALYSIS.md that the end-to-end binary must reproduce semantically.
-  These snippets are the architectural contract; the Builder is
-  expected to smoke-test against them before marking BUILD.md complete
+  ANALYSIS.md that the end-to-end binary must reproduce byte-for-byte.
+  These snippets are the architectural contract; the Builder's golden-file
+  tests assert against them before BUILD.md is marked complete
 
 A target system whose ARCHITECTURE.md lacks a Composition Root section
 is not architecturally complete, regardless of how well the per-package
