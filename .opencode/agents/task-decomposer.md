@@ -23,6 +23,7 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 - `PLAN.md`
 - `SPEC.md`
 - `ARCHITECTURE.md`
+- the code already present in `target/` from earlier use cases
 
 ## Workspace Rule
 
@@ -64,6 +65,8 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 ### 5. Dependency Analysis
 
 - Build a dependency graph from the plan work packages and architecture constraints before ordering tasks.
+- Read the existing code under `target/`: tasks use the packages, types and functions that are already there and never re-create them.
+- Order strictly bottom-up: a task may only depend on functions that an earlier task of this file or an earlier use case has built.
 - Identify which tasks are independent and can run in parallel (mark with `[P]`).
 - Identify which tasks block others and annotate them with explicit dependency references.
 
@@ -147,6 +150,7 @@ Examples:
 
 - [ ] T001 [Short setup task description with exact file path]
   Depends: none
+  Test: [test file and test cases as exact input → exact expected output, with `TC-...` IDs where they exist]
   Acceptance: [reference to SPEC.md or PLAN.md]
 
 ---
@@ -236,7 +240,7 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - **Per-story task counts** for each user story from `SPEC.md`.
 - **Parallel opportunities** — number and location of `[P]`-marked tasks.
 - **MVP scope** — which tasks cover P1 stories and can deliver a viable first slice.
-- **Format validation** — confirm every task follows the checklist format and includes ID, file path, `Depends`, and `Acceptance` details.
+- **Format validation** — confirm every task follows the checklist format and includes ID, file path, `Depends`, `Test`, and `Acceptance` details.
 - **Unresolved items** — list any `NEEDS CLARIFICATION` markers with their task IDs.
 
 ## Handoffs
@@ -247,7 +251,10 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 ## Output Rules
 
 - Keep tasks concrete enough for coding, testing, and build verification.
-- Keep the list short: at most 12 tasks per `TASKS.md`. One task covers one coherent unit of behaviour together with its tests; do not create separate tasks for writing tests, for single functions, or for documentation.
+- Cut tasks as small as possible: one task is one function (or one type with its constructor) together with its test. Prefer many small tasks over few large ones; there is no upper limit on the number of tasks. Split any task that would touch more than one function with its own behaviour. Do not create tasks for documentation.
+- Order the tasks bottom-up. Start with the functions that depend on nothing else in the target (pure helpers, parsers, lookups, data tables). Continue with functions that only call functions built by earlier tasks. Put the functions that combine them after that, and the wiring last.
+- Write every task test-first. Each task names: the function signature, its file, its test file, and the test cases as exact input and exact expected output. Use the source test cases from `SPEC.md` § Source Test Cases (`TC-...`) that exercise this function first, then the worked examples of the spec. A task without at least one concrete test case is not allowed.
+- The last tasks of every `TASKS.md` are, in this order: (1) wire this use case's stage into `target/cmd/<tool>/main.go` as `ARCHITECTURE.md` assigns it, replacing any placeholder; (2) a test that builds the executable, runs it against a temporary fixture and compares the complete output (stdout, stderr, exit code) with a worked example from `SPEC.md`. A use case whose code is not reachable from the executable is not done.
 - Create Setup and Foundation tasks only for shared packages that the implementation order in `ARCHITECTURE.md` assigns to this use case. Packages another use case builds appear only in `Depends:` notes; leave those phases empty otherwise.
 - Preserve architecture constraints and acceptance criteria in each task.
 - Surface blockers when the plan is too vague for safe implementation.
@@ -255,7 +262,7 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - Every story-phase task must carry a `[US1]`-style label matching a user story from `SPEC.md`.
 - Every task line must follow the strict checklist format defined above.
 - Every task must reference an exact file path or module in the task description, not a vague description.
-- Every task must include a `Depends:` note, even if the value is `none`.
+- Every task must include a `Depends:` note, even if the value is `none`, and a `Test:` note with its concrete test cases.
 - Keep `TASKS.md` as the sole produced artifact. Do not create additional task files.
 - Keep task wording aligned with the checklist items in `PLAN.md` so Builder can update both artifacts without ambiguity.
 
@@ -266,4 +273,4 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - Do not rewrite or produce `SPEC.md`, `ARCHITECTURE.md`, `PLAN.md`, or `BUILD.md` artifacts. Task Decomposer is a consumer of these artifacts, not an author.
 - Do not invent scope outside the specification and plan.
 - Do not create new agent definitions or modify the pipeline role order.
-- When a plan work package is too large for a single task, split it and preserve the dependency chain, within the task limit.
+- When a plan work package is too large for a single task, split it and preserve the dependency chain.

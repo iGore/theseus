@@ -41,7 +41,8 @@ For each check:
 - [ ] `specs/ANALYSIS.md` exists
 - [ ] Contains section `## Scope` (non-empty)
 - [ ] Contains section `## Entry Points` (non-empty)
-- [ ] Contains section `## Function Inventory` (non-empty)
+- [ ] Contains section `## Function Inventory` (non-empty), with called functions and a level for every function
+- [ ] Contains section `## Source Test Inventory` (non-empty, or an explicit statement that the source has no tests)
 - [ ] Contains section `## Risk Map` (non-empty)
 - [ ] Contains section `## Open Questions`
 - [ ] Contains section `## Use Cases` (non-empty)
@@ -53,6 +54,7 @@ For each check:
 - [ ] Every listed item has a stable ID (e.g. `F-001`)
 - [ ] Every listed item has an explicit status: `ready` or `blocked` — no blank status
 - [ ] Every listed item has a non-empty slug
+- [ ] Every listed item has a `depends on` entry (may be `none`)
 - [ ] At least one item is marked `ready`
 
 ### 1.3 SPEC.md — per ready item
@@ -66,10 +68,12 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Contains `## Requirements` with at least one `FR-` entry
 - [ ] Every `FR-` entry references a source (e.g. `(Sources: S1)` or `[SA-00N]`)
 - [ ] Contains `## Success Criteria` (non-empty)
+- [ ] Contains `## Source Test Cases` with one row for every test case the `Source Test Inventory` maps to this item
+- [ ] Every `FR-` entry has at least one example with exact input and exact expected output
 - [ ] Contains `## Assumptions`
 - [ ] Does NOT contain `[NEEDS CLARIFICATION]` without a corresponding open decision entry
 
-**Phase 1 result**: all checks pass → Phase 1 complete. Any fail → return to Phase 1.
+**Phase 1 result**: all checks pass → Phase 1 complete and closed. Any fail → repair inside Phase 1 and run this gate again. Phase 1 artifacts are frozen once this gate has passed, so judge strictly.
 
 ---
 
@@ -81,33 +85,39 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Contains `## Technical Context` (non-empty — language, framework, storage, constraints)
 - [ ] Contains `## Structure Decision` (non-empty — package layout)
 - [ ] Contains `## Package Decisions` with at least one entry including a documented reason
-- [ ] Contains `## Implementation Order` (non-empty)
+- [ ] Contains `## Implementation Order` (non-empty), naming for every use case the stage it wires into the executable
+- [ ] No `reimplement` row in the source dependency mapping carries `Blocked` or "unresolved"
 - [ ] Contains `## Risks`
 - [ ] Does NOT select packages without a documented reason
 
 ### 2.2 PLAN.md — per use-case folder
 
-Use cases are planned and built one at a time. When the Orchestrator names one use-case folder, apply 2.2, 3.1 and 3.2 to that folder only, plus 3.3. At the Phase 2 gate, which runs right after the Architect, skip 2.2. At the final Phase 3 gate, apply 2.2–3.3 to every `ready` item in `USE-CASES.md`:
+All plans are written in Phase 2. At the Phase 2 gate, apply 2.2 to every `ready` item in `USE-CASES.md`:
 
 - [ ] `specs/<slug>/PLAN.md` exists
 - [ ] Contains at least one work package
 - [ ] Every work package has an explicit `Depends:` note
-- [ ] No work package is marked `NEEDS CLARIFICATION` without a blocker note
+- [ ] No work package is marked `NEEDS CLARIFICATION`
+- [ ] Work packages are ordered bottom-up and each names its functions and its test cases
+- [ ] The last work package wires the use case's stage into the executable
 
-**Phase 2 result**: all checks pass → Phase 2 complete. Any fail → return to Phase 2.
+**Phase 2 result**: all checks pass → Phase 2 complete and closed. Any fail → repair inside Phase 2 and run this gate again. Never send work back to Phase 1.
 
 ---
 
 ## Phase 3 — Neuimplementierung
 
-### 3.1 TASKS.md — per use-case folder
+Use cases are decomposed, built and verified one at a time. When the Orchestrator names one use-case folder, apply 3.1 and 3.2 to that folder only, plus 3.3 and 3.4. At the final Phase 3 gate, apply 3.1–3.4 to every `ready` item in `USE-CASES.md`.
 
-For every folder with a `PLAN.md`:
+### 3.1 TASKS.md — per use-case folder
 
 - [ ] `specs/<slug>/TASKS.md` exists
 - [ ] Contains `## Task Summary` table
 - [ ] Every task line follows the format `- [ ] T001 ...` or `- [x] T001 ...`
 - [ ] Every task has an explicit `Depends:` note
+- [ ] Every task has a `Test:` note with at least one exact input and expected output
+- [ ] Every task covers one function (or one type); no task depends on a later task
+- [ ] The last tasks wire the stage into `target/cmd/<tool>/main.go` and test the built executable
 - [ ] Every story-phase task carries a `[USN]` label
 - [ ] **No unchecked task remains without a `Blocked:` note** — search for `- [ ]`; FAIL for each one that has no `Blocked: <reason>` line directly below it, and list every blocked task with its reason in the report
 
@@ -126,6 +136,16 @@ For every folder with a `TASKS.md`:
 - [ ] No `TODO` or `FIXME` comments without an associated open decision
 - [ ] `go test ./...` passes from `target/` (run via bash, report exit code)
 
+### 3.4 Executable
+
+Green unit tests do not show that the program works. Check the program itself:
+
+- [ ] `go build -o <temp>/cli ./cmd/...` from `target/` produces an executable
+- [ ] No placeholder is selected in non-test files under `target/cmd/`: search them for stand-in implementations (types or functions named like `empty`, `fake`, `stub`, `noop`, `dummy`, `placeholder`); FAIL for each one that `main` uses
+- [ ] Every package under `target/internal/` that a verified use case built is imported, directly or indirectly, by `target/cmd/` (`go list -deps ./cmd/...`); FAIL for each one that is not
+- [ ] Run the executable on a worked example of the named use case's `SPEC.md` (build the input in a temporary directory outside the repository) and compare stdout, stderr and exit code with the example, byte for byte including the trailing newline
+- [ ] Run the worked examples of the use cases verified earlier again; FAIL for each one that no longer matches
+
 ### 3.x Skill-driven additional checks
 
 The detailed phase checklists, including any CLI-specific end-to-end
@@ -134,7 +154,7 @@ maintained in `.agents/skills/orchestrator-completion/SKILL.md`.
 Execute every item listed there for the current phase as part of this
 verification pass and report each as a separate PASS / FAIL entry.
 
-**Phase 3 result**: all checks pass → workflow complete. Any fail → return to Phase 3.
+**Phase 3 result**: all checks pass → workflow complete. Any fail → repair inside Phase 3 (Task Decomposer or Builder). Never send work back to Phase 1 or Phase 2.
 
 ---
 

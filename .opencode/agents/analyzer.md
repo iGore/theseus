@@ -56,6 +56,24 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 - Build an overview of tasks and use cases that covers the relevant app behavior from a user-facing perspective.
 - Derive a task list that covers all identified requirements in scope and map each task back to the relevant functionality items or use cases.
 - Assign a stable functionality ID to every item, for example `F-001`, `F-002`, `F-003`.
+- Record the boundary of every functionality item: the source files and functions that implement it, the source test files that cover it, the other items it depends on, and the functions or outputs it exposes to other items.
+
+### 3a. Call Order
+
+The target is rebuilt bottom-up, so the order of calls must be known.
+
+- For every application function in the inventory, record the application functions it calls (CodeGraphContext callees) and the third-party library functions it calls.
+- Assign each function a level: level 0 calls no other application function; level N calls only functions of lower levels. Record the level in the `Function Inventory`.
+- Derive each item's `depends on` from these calls: an item depends on every item that owns a function it calls.
+
+### 3b. Source Tests
+
+The source repository's own tests are the most precise statement of intended behaviour. Reconstruct them so they can be rebuilt in the target.
+
+- Read every source test file completely through CodeGraphContext, one file per query, together with the fixture files the tests load.
+- Record every test case in `## Source Test Inventory`: test file, test name, the function or command under test, the input (arguments, options, fixture path and its relevant content), and every asserted value verbatim.
+- Map each test case to the functionality item and the function it exercises.
+- List, per functionality item, the behaviours that no source test covers under `Untested behaviour`. These are reconstructed from code alone and are a higher risk.
 
 ### 4. Checklist Packaging
 
@@ -130,7 +148,8 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - `Scope`
 - `Entry Points`
 - `Inputs and Outputs`
-- `Function Inventory`
+- `Function Inventory` (per function: name, file, role, functionality item, called application functions, called library functions, level per Process step 3a)
+- `Source Test Inventory` (every source test case with input and asserted values, mapped to item and function, plus `Untested behaviour` per item, per Process step 3b)
 - `Value-Transformation Tables` (exact ordered rules + verbatim output literals + fallback branch, per Process step 5)
 - `Output Field Contract` (field order + provenance, sentinels, sort/aggregation, whitespace/newline contract, per Process step 6)
 - `Feature Slices`
@@ -157,6 +176,8 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 ## Output Rules
 
 - Make every core claim traceable to source evidence.
+- Before finishing, check the evidence: every file path and function name cited in `ANALYSIS.md` and `USE-CASES.md` must exist in the index (`MATCH (f:File) RETURN f.path`). Remove or correct any that does not.
+- Later phases cannot return to the analysis. Whatever is missing here stays missing for the whole run, so resolve every item now.
 - Separate observed facts from assumptions.
 - Deliver enough detail for Spec-Writer to proceed without reopening the whole repository.
 - Keep the function inventory complete enough that Spec-Writers can each pick up exactly one functionality item.
@@ -166,7 +187,7 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - In `ANALYSIS.md`, include a `## Use Cases` section that covers all relevant app use cases and maps them to coarse tasks or feature slices.
 - In `ANALYSIS.md`, include a `## Requirements Task List` section that captures all identified requirements and ties each task to supporting evidence when practical.
 - In `USE-CASES.md`, use strict checklist syntax (`- [ ]` or `- [x]` only when explicitly revising an existing completed index) so the file can act as an orchestration checklist.
-- For each functionality checklist item, include the stable ID, short title, folder slug, current readiness status, and a compact evidence pointer.
+- For each functionality checklist item, include the stable ID, short title, folder slug, current readiness status, its `depends on` list, its source files, its source test files, and a compact evidence pointer.
 
 ## Optional Cross-Artifact Analysis Workflow
 

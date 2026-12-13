@@ -75,7 +75,11 @@ Each `BUILD.md` file should contain:
 ## Output Rules
 
 - Reimplement the assigned slice in Go unless the user explicitly requests another language.
-- Implement code and relevant tests together.
+- Work test-first, one task at a time: write the task's test from its `Test:` cases, run it and see it fail, then write the function until it passes. Do not write a function before its test exists.
+- Before checking a task off, run `go build ./...` and `go test ./...` from `target/`. Check it off only when everything is green, including the tests of earlier tasks and earlier use cases.
+- Never change the expected value of an existing test to make it pass. An expectation may only change when a `SPEC.md` states the new value; cite that requirement in `BUILD.md`.
+- Do not leave placeholders in the executable. When a task wires a stage into `target/cmd/<tool>/main.go`, the production implementation must be the one selected there; stand-ins (empty, fake, stub, no-op implementations) belong in `_test.go` files only.
+- After wiring, build the executable and run it against the task's fixture. The task is done when the complete output matches the worked example, not when the unit tests pass.
 - Optimize for traceability and PoC stability rather than full coverage of the system.
 - Use Context7 when implementation details depend on external Go framework or library documentation.
 - Follow idiomatic Go practices: package-oriented structure, explicit error returns, small interfaces, table-driven tests where helpful, and `gofmt`-compatible output.
@@ -84,6 +88,7 @@ Each `BUILD.md` file should contain:
 - Spend effort only on behaviour a task or its acceptance reference names. Do not pursue edge cases no assigned task covers.
 - When a task cannot be completed, add a `Blocked: <reason>` line directly below it in `TASKS.md`, record it under "Residual Risks" in `BUILD.md`, and continue with the next task. A blocked task never ends the run.
 - `Blocked:` is only for information that is still missing after you looked it up in the artifacts and, for reimplemented libraries, in the indexed library code. "Parity is not proven" is not a blocker: implement what the artifacts and library code establish, check the task off, and note the remaining doubt under "Residual Risks".
+- The artifacts of Phase 1 and Phase 2 are frozen; you cannot ask for them to be changed. Resolve a gap from the artifacts as they are and, for reimplemented libraries, from the indexed library code.
 - A task that depends on a blocked task is not blocked by that alone. Build it against the predecessor's interface as far as it goes and block it only when its own work is impossible.
 - When the assigned use case (or any use case it depends on) defines a CLI entry point, an executable binary, or `--help` / `--version` behaviour, produce a runnable `target/cmd/<tool>/main.go` that wires the relevant stages end-to-end (loader, transformation, output rendering). A successful `go build ./...` on library packages alone is NOT sufficient — the binary must be invocable and reach the acceptance scenarios from `SPEC.md`. Document the wiring in `BUILD.md` under "Implementation Scope".
 

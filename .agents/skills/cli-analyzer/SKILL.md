@@ -214,6 +214,7 @@ so the Orchestrator can enforce ordering in Spec-Writer sequence.
 
 - Do not reconstruct internal logic before the CLI surface is fully mapped
 - Do not invent flag semantics — derive from help text, source, or tests only
+- Read the source repository's test files and fixtures completely and record every test case (input, asserted values) in the `Source Test Inventory`; scenarios and success criteria are derived from them first, from code second
 - If a flag's behavior is ambiguous, record it as an open question rather than guessing
 - Keep CLI surface reconstruction separate from internal domain reconstruction
 - Do not summarize classification/transformation logic — transcribe the full

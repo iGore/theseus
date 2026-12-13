@@ -72,10 +72,13 @@ One table row for every third-party library in the dependency inventory of `ANAL
 - `adopt` only when the Go package's documentation (Context7) shows that it reproduces every behaviour the `SPEC.md` files attribute to the source library, including option syntax, ordering, defaults, and error cases. Name the spec rules checked in `Evidence`.
 - A package that is merely similar is not enough: behaviour inside a foreign package cannot be corrected later. When any relied-on behaviour is unconfirmed or differs, choose `reimplement` from the specification.
 - No row may be left without a decision.
+- `reimplement` is a complete decision. Never attach `Blocked`, "unresolved" or "contract unknown" to it: the Builder ports the library from its indexed code, so missing detail in the specs is not an open point of the architecture.
+- When Context7 is unavailable (error, quota), do not stop and do not record a blocker: decide `stdlib` where the Go standard library documents the behaviour, otherwise `reimplement`, and note in `Evidence` that no package documentation could be checked.
 
 ### 5. Implementation Order
 
-- practical build order for the bounded slice
+- practical build order for the bounded slice, bottom-up: use cases whose functions call nothing else come first (levels from the `Function Inventory` in `ANALYSIS.md`), the use case that owns the entry point comes early enough that every later use case can be run through the executable
+- for every use case: the stage it adds to the executable and where in `target/cmd/<tool>/main.go` that stage is wired in. Every use case wires its own stage; no use case may leave its stage behind a placeholder for a later one
 - for every package shared by several use cases (scaffolding, CLI entry point, shared models): the one use case that builds it
 
 ### 6. Risks

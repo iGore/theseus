@@ -214,6 +214,9 @@ Each `SPEC.md` file should use the following reusable feature specification stru
 - Use Context7 only when target-technology documentation is genuinely needed.
 - Mark unclear points explicitly instead of filling gaps with guesswork.
 - Base the spec on the assigned functionality item from `USE-CASES.md` and its supporting context from `ANALYSIS.md`.
+- Take over every test case that the `Source Test Inventory` of `ANALYSIS.md` maps to this item into a `## Source Test Cases` table: ID (`TC-001`, ...), source test name, function or command under test, exact input, exact expected value. Each one must be covered by an acceptance scenario or a functional requirement.
+- For behaviour listed under `Untested behaviour`, write at least one worked example (exact input and exact expected output) derived from the code, and mark it `derived from code`.
+- Later phases cannot return to the specification. A requirement without exact input and expected output cannot be built test-first, so do not leave one.
 - Record relevant files for that requirement inside its `specs/<use-case-slug>/` folder.
 - For any output-producing or value-transforming slice, the `Output Contract`
   and/or `Algorithm Fidelity` sections are mandatory and MUST use exact values

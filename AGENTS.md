@@ -37,6 +37,8 @@ The `Orchestrator` coordinates handoffs, artifact gates, and retry decisions acr
 
 The Orchestrator spans all three phases, coordinates handoffs, and enforces the transition gates between them.
 
+The phases run strictly one after another. Each phase ends with a Verifier gate; repairs happen inside the phase before that gate. Once a gate has passed, the phase is closed: its artifacts are frozen, its roles are not invoked again, and the workflow never restarts from Phase 1. A gap found later is resolved in the current phase or recorded as `Blocked:`.
+
 ## Role intent
 
 - `Analyzer`: reconstruct the bounded source module from repository structure, symbols, dependencies, build metadata, and supporting docs, and emit a complete functionality inventory with traceable checklist items
@@ -87,7 +89,11 @@ Do not model these MCPs as skills. They are external context/access layers.
 - Use Context7 wherever library documentation is needed: for the source system's dependencies during reconstruction and specification, and for framework, package, library, or best-practice documentation during planning and implementation.
 - The workflow is strictly serial: exactly one agent is active at a time, and the Orchestrator waits for it to return before invoking the next.
 - When `USE-CASES.md` defines multiple functionality items, the Orchestrator invokes one `Spec-Writer` per item, one after another, in dependency order; a later Spec-Writer may read the earlier `SPEC.md` files it depends on.
-- After the shared architecture is available, the Orchestrator finishes one use case before starting the next, in the Architect's implementation order: `Planner`, `Task Decomposer`, `Builder`, then a Verifier check of that use case with a green build and tests.
+- After the shared architecture is available, the Orchestrator invokes one `Planner` per use case, one after another, in the Architect's implementation order; this closes Phase 2.
+- In Phase 3 the Orchestrator finishes one use case before starting the next, in the same order: `Task Decomposer`, `Builder`, then a Verifier check of that use case with a green build, green tests, and a run of the built executable.
+- Build bottom-up in the smallest possible steps: one task is one function with its test, starting with functions that depend on nothing else. Prefer more, smaller tasks over fewer, larger ones.
+- Build test-first: the source repository's own test cases are reconstructed in `ANALYSIS.md`, carried into each `SPEC.md`, and rebuilt as Go tests before the function they exercise.
+- Every use case wires its own stage into the executable as its last task. Placeholder implementations are allowed in test files only.
 - Treat `PLAN.md` as a living checklist artifact: preserve traceability and do not silently delete unfinished work.
 - Treat `TASKS.md` as the execution checklist; Builder should update checkboxes as implementation completes.
 - Give each agent only the context and MCP access needed for its current phase.

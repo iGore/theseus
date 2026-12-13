@@ -87,6 +87,14 @@ for _, tt := range tests {
 }
 ```
 
+## Test-first, bottom-up
+
+- Build one function per task. Write its test first from the task's `Test:` cases, run it and see it fail, then implement until it passes.
+- Start with functions that call nothing else in the target; a function is written only after everything it calls exists and is tested.
+- Rebuild the source test cases (`TC-...` in SPEC.md) as Go tests with the same inputs and expected values.
+- Never edit the expected value of an existing test to make it pass.
+- Stand-ins (fake, stub, empty implementations) live in `_test.go` files only; `main` selects production implementations.
+
 ## Efficiency Guidelines
 
 - Preallocate slices when length is known: `make([]T, 0, n)`
@@ -110,7 +118,9 @@ Before checking off a task in TASKS.md, verify:
 - [ ] No global mutable state introduced without explicit justification
 - [ ] Test file exists alongside every new package file
 - [ ] Exported types and functions have doc comments
-- [ ] Code compiles and tests pass (`go build ./...` and `go test ./...`)
+- [ ] The test was written before the function and covers every case in the task's `Test:` note
+- [ ] Code compiles and all tests pass, including earlier tasks (`go build ./...` and `go test ./...`)
+- [ ] For a wiring task: the built executable reproduces the worked example from SPEC.md
 - [ ] No linter warnings (`go vet ./...`)
 
 ## Guardrails
