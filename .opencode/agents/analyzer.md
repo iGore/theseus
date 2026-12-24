@@ -113,6 +113,10 @@ MUST reconstruct the algorithm exactly, not paraphrase it:
   minimal test input is not enough. Check the traced result against the code
   once more: a line the code skips must not appear in the result. Missing
   documentation is not a finding; the indexed code is the evidence.
+- Read a library's code only where a value passes through it on its way into a
+  record or an output stream. For every other library record the call site and
+  the behaviour the application relies on, and do not read its code; the
+  Architect decides its replacement from that.
 
 ### 6. Output Field Order, Provenance & Sentinels
 

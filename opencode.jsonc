@@ -32,6 +32,10 @@
     },
     "grep_app": {
       "enabled": false
+    },
+    // Global konfigurierter Artefakt-Host: im Workflow aus, Agenten veröffentlichen nichts.
+    "ktap": {
+      "enabled": false
     }
   }
 }

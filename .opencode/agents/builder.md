@@ -2,6 +2,7 @@
 name: builder
 description: Implements the bounded target-code slice from the specification and architecture decisions, then records technical evidence.
 mode: subagent
+model: openai/gpt-6.1-terra
 tools:
   bash: true
   read: true
@@ -74,7 +75,7 @@ Each `BUILD.md` file should contain:
 
 - Reimplement the assigned slice in Go unless the user explicitly requests another language.
 - Work test-first, one task at a time: write the task's test from its `Test:` cases, run it and see it fail, then write the function until it passes. Do not write a function before its test exists.
-- Before checking a task off, run `go build ./...` and `go test ./...` from `target/`. Check it off only when everything is green, including the tests of earlier tasks and earlier use cases.
+- Write the test and the function of a task in one edit, then run `go test ./...` once from `target/`; it compiles everything, so run `go build ./...` only once at the end of the use case. Check it off only when everything is green, including the tests of earlier tasks and earlier use cases.
 - Never change the expected value of an existing test to make it pass. An expectation may only change when a `SPEC.md` states the new value; cite that requirement in `BUILD.md`.
 - Do not leave placeholders in the executable. When a task wires a stage into `target/cmd/<tool>/main.go`, the production implementation must be the one selected there; stand-ins (empty, fake, stub, no-op implementations) belong in `_test.go` files only.
 - Write output exactly as `SPEC.md` shows it. Keep the field order of the specification in an ordered structure (a slice of key/value pairs or a struct); never produce output by iterating a Go `map` or by encoding a `map` with `encoding/json`, because both sort or shuffle the keys. Header lines, quoting, separators, empty columns and the form of each value (for example an absolute path, not a file name) are part of the output.

@@ -2,6 +2,7 @@
 name: planner
 description: Translates the specification and target architecture into an ordered migration plan with bounded work packages.
 mode: subagent
+model: openai/gpt-6.1-terra
 temperature: 0.1
 tools:
   bash: true
@@ -139,7 +140,7 @@ directories captured above]
 - Keep the plan scoped to the bounded migration slice.
 - Keep the plan concrete enough for one Planner run per use-case folder.
 - All plans are written in Phase 2, one use case after another in the implementation order of `ARCHITECTURE.md`, before any code exists. Read the `PLAN.md` files of the use cases this one depends on and plan against the packages and interfaces they define instead of re-creating them.
-- Order the work packages bottom-up: first the functions that call no other function of this use case, then the functions that build on them, last the wiring of this use case's stage into the executable. Name for each work package the functions it contains, the functions it depends on, and the source test cases (`TC-...` from `SPEC.md`) it must satisfy.
+- Order the work packages bottom-up: first the functions that call no other function of this use case, then the functions that build on them, last the wiring of this use case's stage into the executable. Name for each work package the functions it contains, the functions it depends on, and the source test cases (`TC-...` from `SPEC.md`) it must satisfy. Give every work package a literal `Depends:` line naming the work packages it builds on, `Depends: none` where there are none.
 - Keep work packages small: one work package covers a few closely related functions, never a whole package or a whole user story.
 - The last work package of every use case wires its stage into `target/cmd/<tool>/main.go` as `ARCHITECTURE.md` assigns it and verifies it by running the built executable against a worked example from `SPEC.md`.
 - The plan is final when Phase 2 closes; later phases do not return to it. Do not leave a work package that only says what to clarify.
