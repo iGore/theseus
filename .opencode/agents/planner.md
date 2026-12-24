@@ -28,10 +28,6 @@ Turn artifacts into a practical Go reimplementation plan that can guide implemen
 - Write `PLAN.md` and any related stage-owned outputs into the assigned requirement folder under `specs/` unless the user explicitly requests another location.
 - Read `SPEC.md` inputs and `ARCHITECTURE.md` from `specs/` and the assigned requirement folder unless the user explicitly requests another location.
 
-## Context7 Use
-
-- Explicitly use Context7 when planning depends on Go package conventions, framework constraints, integration patterns, or documented implementation order.
-
 ## Planning Workflow
 
 - Consider explicit user input before drafting the plan. If the user provides additional constraints, fold them into the plan and mark unknowns as `NEEDS CLARIFICATION`.
@@ -92,12 +88,6 @@ Treat `PLAN.md` as a living checklist artifact. The plan must help a future agen
 **Constraints**: [domain-specific, e.g., <200ms p95, <100MB memory, offline-capable or NEEDS CLARIFICATION]  
 **Scale/Scope**: [domain-specific, e.g., 10k users, 1M LOC, 50 screens or NEEDS CLARIFICATION]
 
-## Constitution Check
-
-*GATE: Must align with applicable constitution or workflow rules before planning proceeds. Re-check after design-oriented planning artifacts are produced.*
-
-[Gates determined from `/memory/constitution.md` when present, and repo workflow rules]
-
 ## Project Structure
 
 ### Documentation (this feature)
@@ -121,7 +111,7 @@ specs/<use-case-slug>/
 -->
 
 ```text
-# [REMOVE IF UNUSED] Option 1: Go service or CLI (DEFAULT)
+# Go CLI layout
 cmd/
 ├── app/
 └── worker/
@@ -139,45 +129,14 @@ test/
 ├── integration/
 └── fixtures/
 
-# [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
-backend/
-├── src/
-│   ├── models/
-│   ├── services/
-│   └── api/
-└── tests/
-
-frontend/
-├── src/
-│   ├── components/
-│   ├── pages/
-│   └── services/
-└── tests/
-
-# [REMOVE IF UNUSED] Option 3: Mobile + API (when "iOS/Android" detected)
-api/
-└── [same as backend above]
-
-ios/ or android/
-└── [platform-specific structure: feature modules, UI flows, platform tests]
 ```
 
 **Structure Decision**: [Document the selected structure and reference the real
 directories captured above]
 
-## Complexity Tracking
-
-> **Fill ONLY if Constitution Check has violations that must be justified**
-
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
-
 ## Output Rules
 
 - Keep the plan scoped to the bounded migration slice.
-- Use Context7 for Go implementation order, package conventions, and best-practice validation.
 - Keep the plan concrete enough for one Planner run per use-case folder.
 - All plans are written in Phase 2, one use case after another in the implementation order of `ARCHITECTURE.md`, before any code exists. Read the `PLAN.md` files of the use cases this one depends on and plan against the packages and interfaces they define instead of re-creating them.
 - Order the work packages bottom-up: first the functions that call no other function of this use case, then the functions that build on them, last the wiring of this use case's stage into the executable. Name for each work package the functions it contains, the functions it depends on, and the source test cases (`TC-...` from `SPEC.md`) it must satisfy.

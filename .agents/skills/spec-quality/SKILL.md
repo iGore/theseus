@@ -72,6 +72,9 @@ supplements it with explicit acceptance criteria.
 Before submitting the final `SPEC.md`, verify:
 
 - [ ] Scope is bounded to exactly one functionality item
+- [ ] Every output format and every error exit has one complete example for a named fixture: all lines, header, quoting, field order, exact value forms, exit code
+- [ ] Each complete example uses the realistic fixture, not only a minimal test input
+- [ ] No behaviour recorded from code or documentation is excluded because no source test asserts it
 - [ ] Every functional requirement has a source reference or an explicit open-question marker
 - [ ] At least one acceptance scenario is independently testable without re-opening the source
 - [ ] All open questions are explicitly listed — none are silently omitted
@@ -91,7 +94,6 @@ Before submitting the final `SPEC.md`, verify:
 
 - Do not mark a spec as complete when it still contains critical unresolved open questions
 - Do not expand scope beyond the assigned functionality item
-- Do not use Context7 for spec writing — the spec describes source behavior, not target implementation
 - Do not conflate source reconstruction with target design decisions
 - Do not pass an output slice whose format is described only in prose
 - Do not pass a transform slice whose rule table is a "common cases" subset

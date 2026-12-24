@@ -174,10 +174,12 @@ URL normalizers). For each one, record:
    package's README and `package.json`), `Function.source` each function's
    full body. Read the exact implementation the source calls.
 2. **The library's documentation** for the version pinned in the source
-   manifest, via Context7, or the README in the graph.
+   manifest: the README in the graph.
 
 Cite which one each contract entry rests on (`code: node_modules/<pkg>/<file>`
 or `docs: <source>`).
+
+Trace each such library by hand for the realistic fixture of the `Output Field Contract`, not only for the minimal inputs of the source tests, and record the complete result.
 
 **A library contract never blocks a functionality item.** If the documentation
 is thin or missing, derive the contract from the indexed library code and mark

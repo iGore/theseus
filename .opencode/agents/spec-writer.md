@@ -2,6 +2,7 @@
 name: spec-writer
 description: Creates the central textual specification artifact in Markdown from Analyzer reconstruction artifacts for the PoC.
 mode: subagent
+model: openai/gpt-6.1-terra
 reasoningEffort: high
 temperature: 0.1
 tools:
@@ -32,7 +33,7 @@ Turn Analyzer artifacts into a clear, testable, source-grounded technical specif
 
 ## Skill Use
 
-- Explicitly use the `codegraphcontext` skill when grounding requirements, traceability, and source-backed specification claims.
+- Work from `ANALYSIS.md` first. Load the `codegraphcontext` skill only when you must look something up in the source that `ANALYSIS.md` does not state.
 - Read the source CLI in `source/` only through the CodeGraphContext MCP. Do not read, list, or search files under `source/` with `grep`, `rg`, `find`, `glob`, `cat`, the `read` tool, or any other shell or file tool.
 
 ## Specification Template
@@ -211,11 +212,15 @@ Each `SPEC.md` file should use the following reusable feature specification stru
 
 - Keep the specification minimal but implementation-ready.
 - Use CodeGraphContext-backed source evidence for reconstruction claims.
-- Use Context7 only when target-technology documentation is genuinely needed.
 - Mark unclear points explicitly instead of filling gaps with guesswork.
 - Base the spec on the assigned functionality item from `USE-CASES.md` and its supporting context from `ANALYSIS.md`.
 - Take over every test case that the `Source Test Inventory` of `ANALYSIS.md` maps to this item into a `## Source Test Cases` table: ID (`TC-001`, ...), source test name, function or command under test, exact input, exact expected value. Each one must be covered by an acceptance scenario or a functional requirement.
 - For behaviour listed under `Untested behaviour`, write at least one worked example (exact input and exact expected output) derived from the code, and mark it `derived from code`.
+- For every output format the item produces or changes, include one complete output example for a named fixture: every line from first to last, with header line, quoting, separators, every field in emission order, and each value in its exact form (absolute or relative path, joined lists, sentinel for a missing value). Do the same for every error exit: complete stderr text, stdout content and exit code. "Format unspecified" is not allowed; take the missing detail from `ANALYSIS.md` or mark the item for the Analyzer before the Phase 1 gate.
+- Write these complete examples for the realistic fixture of `ANALYSIS.md` § Output Field Contract, in addition to the inputs of the source tests. An example whose input has a single record or no fields does not count as the complete example of a format.
+- The code is the contract. Behaviour that `ANALYSIS.md` records from code or documentation (messages, warnings, exit codes, written files) is a requirement with an example, even when no source test asserts it. Never write that something is "not asserted" and therefore outside the contract.
+- When an example in `ANALYSIS.md` contradicts its own derivation or a documented output sample, do not copy it; mark the item for the Analyzer before the Phase 1 gate.
+- State which records appear in the output for the fixture, including the ones a reader would not expect (for example packages that are installed but not declared).
 - Later phases cannot return to the specification. A requirement without exact input and expected output cannot be built test-first, so do not leave one.
 - Record relevant files for that requirement inside its `specs/<use-case-slug>/` folder.
 - For any output-producing or value-transforming slice, the `Output Contract`

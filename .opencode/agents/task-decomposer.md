@@ -30,10 +30,6 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 - Write `TASKS.md` and any related stage-owned outputs into the assigned requirement folder under `specs/` unless the user explicitly requests another location.
 - Read `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` from `specs/` and the assigned requirement folder unless the user explicitly requests another location.
 
-## Context7 Use
-
-- Explicitly use Context7 when task breakdown depends on Go framework conventions, library API surface, package layout, or documented integration order.
-
 ## Task-Decomposition Workflow
 
 ### 1. User Input Handling
@@ -41,15 +37,7 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
 - Consider explicit user input before generating tasks. If the user provides additional constraints, priorities, or scope overrides, fold them into the task list and mark unresolved items as `NEEDS CLARIFICATION`.
 - If the user narrows the scope to specific stories or plan sections, generate tasks only for those sections and note the reduced scope at the top of `TASKS.md`.
 
-### 2. Extension Hooks
-
-- If `.specify/extensions.yml` exists at the project root, read it and surface executable `hooks.before_tasks` and `hooks.after_tasks` entries. Skip invalid YAML silently. Treat hooks with `enabled: false` as disabled. Treat hooks without `enabled` as enabled. Do not evaluate non-empty `condition` expressions; leave that to the hook executor. For executable hooks, report whether they are optional or automatic and include the command and prompt text.
-
-### 3. Setup Scripts
-
-- If repository-provided setup or agent-context update scripts exist, run them from the repository root and capture their outputs for task context. If those scripts do not exist, continue without them.
-
-### 4. Artifact Loading
+### 2. Artifact Loading
 
 - Load the following artifacts as the task-generation baseline:
   - `specs/<use-case-slug>/PLAN.md` — ordered migration plan with work packages
@@ -62,15 +50,14 @@ Convert the migration plan into bounded, dependency-ordered Go implementation ta
   - `specs/<use-case-slug>/quickstart.md` — usage or validation walkthrough
 - If `/memory/constitution.md` exists, use it as additional task-generation context for project-level conventions and constraints.
 
-### 5. Dependency Analysis
+### 3. Dependency Analysis
 
 - Build a dependency graph from the plan work packages and architecture constraints before ordering tasks.
 - Read the existing code under `target/`: tasks use the packages, types and functions that are already there and never re-create them.
 - Order strictly bottom-up: a task may only depend on functions that an earlier task of this file or an earlier use case has built.
-- Identify which tasks are independent and can run in parallel (mark with `[P]`).
 - Identify which tasks block others and annotate them with explicit dependency references.
 
-### 6. Task Generation
+### 4. Task Generation
 
 - Generate tasks organized into phases (see Tasks Template below).
 - Derive story-phase grouping from user-story priorities in `SPEC.md`.
@@ -106,28 +93,20 @@ Produce exactly one artifact: `TASKS.md`
 
 <!--
   Show task dependency relationships. Use task IDs.
-  Mark parallel-safe tasks with [P].
 -->
 
-[Compact text or ASCII graph showing task ordering and parallel lanes]
-
-## Parallelism Guidance
-
-- Tasks marked `[P]` may execute concurrently with sibling tasks in the same phase.
-- Tasks with explicit `Depends:` fields must wait for all listed predecessors.
-- Builder may reorder within a phase when dependencies allow, but must not skip phases.
+[Compact text or ASCII graph showing task ordering]
 
 ## Task Format Rules
 
 Every task MUST use this exact checklist format:
 
-`- [ ] T001 [P] [US1] Description with exact file path`
+`- [ ] T001 [US1] Description with exact file path`
 
 Format rules:
 
 - Start every task with `- [ ]`
 - Use sequential task IDs in execution order: `T001`, `T002`, `T003`, ...
-- Add `[P]` only when the task is parallelizable
 - Add `[US1]`, `[US2]`, `[US3]`, etc. only for story-phase tasks
 - Include the exact file path directly in the task description
 - Keep dependency details in a `Depends:` note directly below the task when needed
@@ -135,9 +114,9 @@ Format rules:
 Examples:
 
 - `- [ ] T001 Create Go service scaffolding in target/cmd/app/main.go`
-- `- [ ] T005 [P] Create HTTP client adapter in target/internal/platform/httpclient/client.go`
+- `- [ ] T005 Create HTTP client adapter in target/internal/platform/httpclient/client.go`
 - `- [ ] T012 [US1] Implement user entity in target/internal/domain/user.go`
-- `- [ ] T014 [P] [US1] Add login handler in target/internal/transport/http/login_handler.go`
+- `- [ ] T014 [US1] Add login handler in target/internal/transport/http/login_handler.go`
 
 ---
 
@@ -181,7 +160,7 @@ Examples:
   Depends: [T0NN or none]
   Acceptance: [acceptance scenario reference from SPEC.md]
 
-- [ ] T0NN [P] [US1] [Parallel-safe story task description with exact file path]
+- [ ] T0NN [US1] [Story task description with exact file path]
   Depends: [T0NN]
   Acceptance: [reference]
 
@@ -238,15 +217,9 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 
 - **Total task count** and per-phase breakdown.
 - **Per-story task counts** for each user story from `SPEC.md`.
-- **Parallel opportunities** — number and location of `[P]`-marked tasks.
 - **MVP scope** — which tasks cover P1 stories and can deliver a viable first slice.
 - **Format validation** — confirm every task follows the checklist format and includes ID, file path, `Depends`, `Test`, and `Acceptance` details.
 - **Unresolved items** — list any `NEEDS CLARIFICATION` markers with their task IDs.
-
-## Handoffs
-
-- **Analyze For Consistency**: If the generated task set exposes major ambiguities, duplicated work, or coverage gaps, recommend a follow-up read-only analysis pass against `SPEC.md`, `PLAN.md`, and `TASKS.md`.
-- **Implement Project**: When the task set is complete, dependency-ordered, and format-validated, hand off `TASKS.md` to Builder together with the relevant `SPEC.md`, `PLAN.md`, and `ARCHITECTURE.md` artifacts.
 
 ## Output Rules
 
@@ -254,7 +227,7 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 - Cut tasks as small as possible: one task is one function (or one type with its constructor) together with its test. Prefer many small tasks over few large ones; there is no upper limit on the number of tasks. Split any task that would touch more than one function with its own behaviour. Do not create tasks for documentation.
 - Order the tasks bottom-up. Start with the functions that depend on nothing else in the target (pure helpers, parsers, lookups, data tables). Continue with functions that only call functions built by earlier tasks. Put the functions that combine them after that, and the wiring last.
 - Write every task test-first. Each task names: the function signature, its file, its test file, and the test cases as exact input and exact expected output. Use the source test cases from `SPEC.md` § Source Test Cases (`TC-...`) that exercise this function first, then the worked examples of the spec. A task without at least one concrete test case is not allowed.
-- The last tasks of every `TASKS.md` are, in this order: (1) wire this use case's stage into `target/cmd/<tool>/main.go` as `ARCHITECTURE.md` assigns it, replacing any placeholder; (2) a test that builds the executable, runs it against a temporary fixture and compares the complete output (stdout, stderr, exit code) with a worked example from `SPEC.md`. A use case whose code is not reachable from the executable is not done.
+- The last tasks of every `TASKS.md` are, in this order: (1) wire this use case's stage into `target/cmd/<tool>/main.go` as `ARCHITECTURE.md` assigns it, replacing any placeholder; (2) a test that builds the executable, runs it against a temporary fixture and compares the complete output (stdout, stderr, exit code) with a worked example from `SPEC.md`. At least one of these tests uses the realistic fixture of the `SPEC.md`, built as real input files, not only a minimal test input. Write one such executable test for every output format and every error exit the use case's `SPEC.md` shows a complete example for. If the executable cannot produce that output because a dependency of `main` is still missing, add the task that provides it to this `TASKS.md`, even when another use case was meant to own it. A use case whose code is not reachable from the executable is not done.
 - Create Setup and Foundation tasks only for shared packages that the implementation order in `ARCHITECTURE.md` assigns to this use case. Packages another use case builds appear only in `Depends:` notes; leave those phases empty otherwise.
 - Preserve architecture constraints and acceptance criteria in each task.
 - Surface blockers when the plan is too vague for safe implementation.

@@ -116,4 +116,3 @@ Provide compact, traceable evidence with:
 - keep `execute_cypher_query` read-only; never mutate the graph to make a query fit
 - do not install or run the live source system to answer a reconstruction question
 - do not expand scope beyond the agreed migration slice
-- use Context7 separately for external package or framework documentation

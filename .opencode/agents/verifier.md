@@ -2,6 +2,7 @@
 name: verifier
 description: Cross-phase artifact verifier. Invoked by the Orchestrator at each phase gate to confirm that all required artifacts exist on disk AND are internally complete. Returns a structured PASS or FAIL report with per-step granularity. Never modifies artifacts — read and inspect only.
 mode: subagent
+model: openai/gpt-6.2-sol
 reasoningEffort: low
 temperature: 0.1
 tools:
@@ -34,6 +35,8 @@ For each check:
 
 ---
 
+The checklists in this prompt are complete. Do not load any skill.
+
 ## Phase 1 — Rekonstruktion
 
 ### 1.1 ANALYSIS.md
@@ -43,6 +46,10 @@ For each check:
 - [ ] Contains section `## Entry Points` (non-empty)
 - [ ] Contains section `## Function Inventory` (non-empty), with called functions and a level for every function
 - [ ] Contains section `## Source Test Inventory` (non-empty, or an explicit statement that the source has no tests)
+- [ ] Project documentation and dependency manifest of the source are evaluated: documented output samples are quoted verbatim, dependency versions are stated
+- [ ] `## Output Field Contract` defines one realistic fixture (input files written out by the Analyzer; it need not exist in the source) and its complete record set, derived from code; values marked `uncertain` pass, a `blocked` item or a missing record set fails
+- [ ] Every library that shapes output or selects records has a traced result for that fixture; FAIL when only minimal test inputs are traced, when a traced result contradicts its own derivation or a documented sample, or when the contract is left open for lack of documentation
+- [ ] No behaviour visible in the code is excluded because no test asserts it
 - [ ] Contains section `## Risk Map` (non-empty)
 - [ ] Contains section `## Open Questions`
 - [ ] Contains section `## Use Cases` (non-empty)
@@ -71,6 +78,9 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Contains `## Source Test Cases` with one row for every test case the `Source Test Inventory` maps to this item
 - [ ] Every `FR-` entry has at least one example with exact input and exact expected output
 - [ ] Contains `## Assumptions`
+- [ ] Every output format and every error exit the item covers has one complete example (all lines, header, quoting, field order, exact value forms, exit code); FAIL for "unspecified" or prose-only formats
+- [ ] Each of these complete examples uses the realistic fixture of `ANALYSIS.md`; FAIL when a format is shown only for a minimal test input
+- [ ] No requirement or example is limited to what the source tests assert ("not asserted", "not part of this contract") where `ANALYSIS.md` records the behaviour from code or documentation
 - [ ] Does NOT contain `[NEEDS CLARIFICATION]` without a corresponding open decision entry
 
 **Phase 1 result**: all checks pass → Phase 1 complete and closed. Any fail → repair inside Phase 1 and run this gate again. Phase 1 artifacts are frozen once this gate has passed, so judge strictly.
@@ -87,6 +97,7 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Contains `## Package Decisions` with at least one entry including a documented reason
 - [ ] Contains `## Implementation Order` (non-empty), naming for every use case the stage it wires into the executable
 - [ ] No `reimplement` row in the source dependency mapping carries `Blocked` or "unresolved"
+- [ ] Every dependency the entry point needs for a normal invocation has exactly one owning use case in `## Implementation Order`
 - [ ] Contains `## Risks`
 - [ ] Does NOT select packages without a documented reason
 
@@ -144,15 +155,12 @@ Green unit tests do not show that the program works. Check the program itself:
 - [ ] No placeholder is selected in non-test files under `target/cmd/`: search them for stand-in implementations (types or functions named like `empty`, `fake`, `stub`, `noop`, `dummy`, `placeholder`); FAIL for each one that `main` uses
 - [ ] Every package under `target/internal/` that a verified use case built is imported, directly or indirectly, by `target/cmd/` (`go list -deps ./cmd/...`); FAIL for each one that is not
 - [ ] Run the executable on a worked example of the named use case's `SPEC.md` (build the input in a temporary directory outside the repository) and compare stdout, stderr and exit code with the example, byte for byte including the trailing newline
+- [ ] Repeat that run for every complete output example of the `SPEC.md` (each output format, each error exit), not for one only
+- [ ] One of these runs uses the realistic fixture, built as real input files; FAIL for any difference in records, field values, layout characters or whitespace at line ends
+- [ ] FAIL when the executable prints text that no `SPEC.md` states (for example `... is not configured` or a wrapped Go error), or when a normal invocation exits non-zero
+- [ ] FAIL for a `Blocked:` note whose reason is that code belongs to another or a closed use case, that a contract is frozen, or that a format is unspecified; these are repaired in the current use case
+- [ ] No non-test file under `target/` builds user-visible output by ranging over a `map` or by JSON-encoding a `map`
 - [ ] Run the worked examples of the use cases verified earlier again; FAIL for each one that no longer matches
-
-### 3.x Skill-driven additional checks
-
-The detailed phase checklists, including any CLI-specific end-to-end
-checks for runnable binaries, are
-maintained in `.agents/skills/orchestrator-completion/SKILL.md`.
-Execute every item listed there for the current phase as part of this
-verification pass and report each as a separate PASS / FAIL entry.
 
 **Phase 3 result**: all checks pass → workflow complete. Any fail → repair inside Phase 3 (Task Decomposer or Builder). Never send work back to Phase 1 or Phase 2.
 

@@ -1,10 +1,9 @@
 ---
 name: orchestrator-completion
 description: >
-  Use this skill before declaring any phase or the overall workflow complete.
-  It defines explicit exit criteria for each phase gate and for the full
-  pipeline. A phase counts as complete only when the Verifier's checklist for
-  it passes; a subjective sense of "done" does not count.
+  Final completion checklist for the whole workflow. Only the Orchestrator
+  loads it, once, before declaring the workflow complete. Phase gates are the
+  Verifier's own checklist; the Verifier does not load this skill.
 ---
 
 # Orchestrator Completion
@@ -27,7 +26,8 @@ Route each failing item back to the role that owns the artifact, then re-run
 the checklist. The workflow is complete when the Phase 3 checklist passes.
 
 Phases run strictly one after another. A phase whose checklist has passed is
-closed: its artifacts are frozen and its roles are not invoked again. Repair
+closed: its artifacts are frozen and its roles are not invoked again. Only
+documents are frozen; Go code under `target/` stays open to the current use case. Repair
 only inside the current phase, and never restart from Phase 1.
 
 The `steps` parameter in the agent profile ensures enough iterations to

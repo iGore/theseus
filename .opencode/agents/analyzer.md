@@ -2,6 +2,7 @@
 name: analyzer
 description: Reconstructs the structure, dependencies, data flows, and risks of a bounded source module as the basis for the textual specification artifact.
 mode: subagent
+model: openai/gpt-6.2-sol
 reasoningEffort: high
 temperature: 0.1
 tools:
@@ -44,7 +45,8 @@ The result must include a Markdown analysis file (`ANALYSIS.md`) and a dispatch 
 
 - Capture entry points, symbols, data models, dependencies, side effects, and build-relevant metadata.
 - Capture a rough inventory of all relevant functions, methods, handlers, routes, or commands in scope.
-- Review repository guidance such as `README.md`, dependency manifests, and related project metadata.
+- Read the project documentation and the dependency manifest of the source completely through CodeGraphContext, like code files. Copy every output sample and every documented option, default and message verbatim into `ANALYSIS.md`; a documented sample shows real output and outranks an example you derive yourself. Take the pinned version of every dependency from the manifest.
+- The code is the contract; tests and documentation are examples of it. Every write to an output stream and every exit in the code is behaviour, whether a test asserts it or not. Never exclude behaviour from the contract because no test asserts it.
 - Explicitly capture documented inputs, outputs, interfaces, commands, environment variables, and external systems described in project docs or manifests when they are relevant to the analyzed scope.
 - Build a dependency inventory for the analyzed scope: list important project dependencies, where they appear, and a short plain-language description of what each dependency is used for.
 - Prefer CodeGraphContext-backed evidence when available.
@@ -106,6 +108,11 @@ MUST reconstruct the algorithm exactly, not paraphrase it:
   behavior relied upon (validation passthrough, sort order, escaping rules,
   trailing-newline behavior). A reimplementation that drops the library MUST
   replicate that behavior; flag it as a high risk.
+- For every such library read its indexed code completely and trace it by hand
+  for the realistic fixture of step 6, statement by statement. A trace of a
+  minimal test input is not enough. Check the traced result against the code
+  once more: a line the code skips must not appear in the result. Missing
+  documentation is not a finding; the indexed code is the evidence.
 
 ### 6. Output Field Order, Provenance & Sentinels
 
@@ -124,6 +131,20 @@ contain an `## Output Field Contract` section that records, per output record:
 - **Whitespace and line-ending contract**: trailing newline presence, indentation
   width, and any difference between stdout (often a wrapper adds a newline) and
   file output (often written raw).
+
+The contract MUST also define one **realistic fixture** and the complete record
+set the source produces for it. The fixture combines every case the code
+distinguishes when it selects and fills records (each inclusion and exclusion
+branch, each source a field value can come from, each optional field present
+once and absent once). Minimal test inputs do not replace it. Every later
+complete output example uses this fixture.
+
+You define this fixture yourself: write out its input files in `ANALYSIS.md`.
+It does not have to exist in the source repository or its tests. Derive its
+record set by tracing the code and mark it `derived from code`. A missing
+ready-made fixture is never a blocker and never makes an item `blocked`; where
+a step of the trace stays uncertain, state the most likely result and mark that
+value `uncertain`.
 
 ### 7. Risk Extraction
 
@@ -156,7 +177,7 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - `Domain Map`
 - `Flow Map`
 - `Dependency Notes`
-- `Source-Dependency Contracts` (input/output contract + worked examples per third-party lib whose behavior shapes output, taken from the library's indexed code in `source/node_modules/` or its docs via Context7; a missing contract never blocks an item; see the `cli-analyzer` skill)
+- `Source-Dependency Contracts` (input/output contract + worked examples per third-party lib whose behavior shapes output, taken from the library's indexed code in `source/node_modules/`; a missing contract never blocks an item; see the `cli-analyzer` skill)
 - `Risk Map`
 - `Open Questions`
 - `Evidence Pointers`
@@ -188,32 +209,6 @@ Produce `ANALYSIS.md` and a dispatch file `USE-CASES.md`
 - In `ANALYSIS.md`, include a `## Requirements Task List` section that captures all identified requirements and ties each task to supporting evidence when practical.
 - In `USE-CASES.md`, use strict checklist syntax (`- [ ]` or `- [x]` only when explicitly revising an existing completed index) so the file can act as an orchestration checklist.
 - For each functionality checklist item, include the stable ID, short title, folder slug, current readiness status, its `depends on` list, its source files, its source test files, and a compact evidence pointer.
-
-## Optional Cross-Artifact Analysis Workflow
-
-Use this only when the user asks for a read-only consistency review across downstream artifacts, or when the repo already contains later-stage artifacts worth comparing. This workflow supplements the core reconstruction flow; it does not replace it and does not act as a release gate.
-
-- Start from the user task and the current bounded scope so the review stays aligned with the intended migration slice.
-- If `.specify/extensions.yml` exists, inspect `hooks.before_analyze` and `hooks.after_analyze`. Skip invalid YAML silently. Treat hooks with `enabled: false` as disabled, treat hooks without `enabled` as enabled, and do not evaluate non-empty `condition` expressions in this workflow.
-- If present, read `/memory/constitution.md` only as a local policy/context aid when it exists in this repository or workspace.
-- Progressively load only the artifacts that exist and are relevant to the current scope, typically:
-  - `specs/<use-case-slug>/SPEC.md`
-  - `specs/ARCHITECTURE.md`
-  - `specs/<use-case-slug>/PLAN.md`
-  - `specs/<use-case-slug>/TASKS.md`
-- Build a lightweight semantic model of each artifact’s intent, constraints, and handoff expectations before comparing them.
-- Run detection passes for:
-  - terminology drift
-  - scope mismatch
-  - missing or duplicated decisions
-  - ordering or dependency inconsistencies
-  - requirement or success-criteria coverage gaps
-  - quality regressions or unclear handoffs
-- Use severity levels such as `low`, `medium`, and `high` to describe findings.
-- Keep the report compact and practical: summarize the issue, where it appears, why it matters, and which downstream artifact is affected.
-- Include a compact coverage summary, next actions the user or maintainer can take, and an optional remediation offer if the user wants help aligning the artifacts.
-- Do not rewrite artifacts in this workflow; only observe, compare, and report.
-- Do not duplicate other stage responsibilities, and do not frame findings as PASS/FAIL judgments.
 
 ## Guardrails
 

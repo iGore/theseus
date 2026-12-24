@@ -1,11 +1,9 @@
 ---
 name: go-craftsman
 description: >
-  Use this skill when implementing Go target code from TASKS.md, SPEC.md,
-  and ARCHITECTURE.md. It provides idiomatic Go implementation patterns,
-  naming conventions, and efficiency guidelines. Use it to ensure generated
-  code is not just correct but maintainable, readable, and idiomatic — not
-  a mechanical translation from the source language.
+  Go implementation patterns, naming conventions and efficiency guidelines.
+  Load only when a task needs a Go idiom the Builder prompt does not cover;
+  not needed for routine tasks.
 ---
 
 # Go Craftsman
@@ -94,6 +92,14 @@ for _, tt := range tests {
 - Rebuild the source test cases (`TC-...` in SPEC.md) as Go tests with the same inputs and expected values.
 - Never edit the expected value of an existing test to make it pass.
 - Stand-ins (fake, stub, empty implementations) live in `_test.go` files only; `main` selects production implementations.
+
+## Output fidelity
+
+- Output order is data. Hold records and their fields in slices or structs in the order the specification gives; never range over a `map` or JSON-encode a `map` for user-visible output.
+- Compare complete output in tests: the whole stdout, stderr and exit code of a fixture run, not single substrings.
+- A line carries no characters the specification does not show; trim nothing and pad nothing on your own, and check line ends in the comparison.
+- Format every value at the boundary to output in the form the specification gives; a raw input structure never reaches output through default formatting.
+- Only messages the specification states reach stdout or stderr. Translate internal errors to the specified message and exit code at the entry point.
 
 ## Efficiency Guidelines
 

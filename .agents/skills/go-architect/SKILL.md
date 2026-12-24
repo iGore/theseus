@@ -19,7 +19,7 @@ framework habits from other ecosystems.
 ## When to use
 
 - Producing the ARCHITECTURE.md artifact for a Go target
-- Selecting packages and frameworks with Context7 backing
+- Selecting packages and frameworks
 - Deciding on package layout, interface boundaries, and error strategy
 
 ## Package Layout
@@ -91,11 +91,11 @@ explicitly before Phase 3 may begin.
 Before reaching for an external library, verify that stdlib covers the need:
 - File I/O: `os`, `io`, `bufio`, `path/filepath`
 - JSON: `encoding/json`
-- CLI flags: `flag` (for simple cases), or justify a framework like `cobra` with Context7 docs
+- CLI flags: `flag` (for simple cases), or justify a framework like `cobra` with its documentation
 - Testing: `testing` + `testify/assert` for assertions only when stdlib is insufficient
 
-Use Context7 to verify that any chosen external package is actively maintained
-and has stable API surface before committing to it in ARCHITECTURE.md.
+Choose an external package only when it is actively maintained and has a stable
+API surface.
 
 **Stdlib-first is not "reimplement-by-hand-first".** Stdlib-first applies to
 *generic plumbing* (I/O, JSON, flags). It does **not** license re-deriving
@@ -114,7 +114,7 @@ a hand-written helper.
 
 For each source dependency:
 
-1. **Search for a target-language equivalent via Context7.** Look up candidate
+1. **Search for a target-language equivalent.** Look up candidate
    Go libraries that cover the same behavior and read their documented input
    and output contract.
 2. **Compare contracts side by side.** Put the source library's documented I/O
@@ -125,7 +125,7 @@ For each source dependency:
 3. **Decide and justify**, choosing exactly one:
    - **Adopt a Go library** when it reproduces the documented contract (or the
      gap is small and explicitly specified away). Pin name + version and cite
-     the Context7 evidence.
+     the documentation evidence.
    - **Faithful reimplementation** when no library matches and the behavior is
      standardized/deep: the spec MUST carry the full rule table and example
      outputs, and the architecture MUST budget for reproducing them exactly —

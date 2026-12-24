@@ -3,15 +3,6 @@
   "default_agent": "orchestrator",
   "plugins": ["@langfuse/opencode-observability-plugin@latest"],
   "mcp": {
-    "context7": {
-      "type": "local",
-      "enabled": true,
-      "command": [
-        "npx",
-        "-y",
-        "@upstash/context7-mcp"
-      ]
-    },
     "codegraphcontext": {
       "type": "local",
       "enabled": true,

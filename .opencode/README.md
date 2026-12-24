@@ -47,16 +47,9 @@ This keeps the prompts reusable and makes stage handoffs easier to audit.
 
 ## Configured MCPs
 
-- `Context7`: documentation and library reference context for authoring, orchestration, and implementation support
 - `CodeGraphContext`: code-intelligence and repository context for reconstruction and specification, backed by a local code graph over `source/`
 
-Add `Context7` with:
-
-```bash
-opencode mcp add context7 -- npx -y @upstash/context7-mcp
-```
-
-`CodeGraphContext` is also preconfigured in `opencode.jsonc` and starts its MCP container locally:
+`CodeGraphContext` is preconfigured in `opencode.jsonc` and starts its MCP container locally:
 
 ```bash
 docker compose up -d --build

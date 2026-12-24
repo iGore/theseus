@@ -2,6 +2,7 @@
 name: orchestrator
 description: Strictly coordinates the migration workflow and never performs specialist stage work itself.
 mode: primary
+model: openai/gpt-6.2-sol
 steps: 250
 reasoningEffort: high
 tools:
@@ -48,9 +49,8 @@ Enforce the role order:
 
 ## Skill Use
 
-- Use the `orchestrator-completion` skill at every phase gate and before declaring the workflow complete.
-  Run its checklist to confirm all required artifacts exist and are internally complete before proceeding.
-  A subjective sense of "done" is not sufficient — the skill checklist is the only valid exit condition.
+- The Verifier is the gate at every phase transition; do not load a skill for it.
+- Load the `orchestrator-completion` skill once, before declaring the full workflow complete. Load no other skill.
 
 ## Required Input
 
@@ -95,6 +95,10 @@ Define and track the expected artifact set per stage:
 - Invoke an agent and wait for it to return before doing anything else. Then confirm the expected artifact exists on disk and its gate is satisfied.
 - Do not invoke a second agent, including the Verifier, while one is still running. Do not send status requests or reminders to a running agent.
 - Send repairs one at a time: one role, one artifact, wait for its return, then verify.
+- The `subagent` tool starts the agent in the background and answers at once with "working in the background". That answer is not a result. After every `subagent` call, end your response immediately with one line naming what you started. Continue only when the `<background-result>` message for that agent arrives. While you wait, call no tool at all.
+- Send a repair or a follow-up for the same role and artifact to the session that produced it: call `subagent` again with that `sessionID`. Start a new session only for a new work item (another use case, another role).
+- Do not read stage artifacts yourself to judge them; that is the Verifier's job. Read only what you need to route work: `USE-CASES.md`, the implementation order in `ARCHITECTURE.md`, and the checkboxes of the current `TASKS.md`.
+- Keep handoffs short: the role, the folder, the task IDs or the failing checks, nothing the agent's own prompt already says.
 
 ## Phase Lock Rule
 
@@ -103,7 +107,9 @@ The three phases run strictly one after another: Phase 1 (`Analyzer`, `Spec-Writ
 - A phase ends with its Verifier gate. Repairs happen before that gate, inside the phase: route each failing check to the owning role of that phase and run the gate again.
 - Once a gate has passed, that phase is closed for the rest of the run. Its artifacts are frozen: never invoke `Analyzer`, `Spec-Writer`, `Architect` or `Planner` again after their phase gate has passed, and never restart the workflow from Phase 1.
 - A gap discovered in a later phase is handled in that later phase. In Phase 3 the Builder resolves it from the existing artifacts and, for reimplemented libraries, from the indexed library code; what stays unresolved becomes a `Blocked:` note on the task and an entry in the final status. It is never a reason to reopen an earlier phase.
+- Frozen means the documents of a closed phase or use case (`ANALYSIS.md`, `USE-CASES.md`, `SPEC.md`, `ARCHITECTURE.md`, `PLAN.md`, a verified use case's `TASKS.md`). Go code under `target/` is never frozen: the Builder of the current use case changes any file there, including code an earlier use case wrote, when its own tasks need it. "That code belongs to a closed use case" is not a reason to block a task.
 - Because nothing is repaired later, run each gate strictly: do not pass a gate with a failing check.
+- A gate must not loop. When the same check has failed in three gate runs in a row, stop repairing it: close the phase, continue with the next one, and list that check as an open risk in your final report. Never end the run at a failed gate.
 
 ## Spec-Writer Sequence Rule
 
@@ -131,7 +137,7 @@ In Phase 3, take the use cases one at a time in the implementation order of `ARC
 2. `Builder` implements the tasks under the Builder Dispatch Rule below.
 3. `Verifier` checks that one folder (its `TASKS.md`, `BUILD.md`), that `go build ./...`, `go vet ./...` and `go test ./...` pass from `target/`, and that the built executable runs this use case's behaviour (Verifier 3.4). Route failures back to the Task Decomposer or Builder and repeat this step before moving on.
 
-Later use cases build on the finished code of earlier ones; never decompose a use case ahead of its turn. A verified use case is closed: later use cases extend its code but do not reopen its tasks.
+Later use cases build on the finished code of earlier ones; never decompose a use case ahead of its turn. A verified use case is closed: later use cases extend and change its code where they need to, but do not reopen its tasks. When the Verifier finds the executable broken by something no task of the current use case covers (for example a dependency of `main` that was never wired), send the Task Decomposer back to add that task to the current use case; do not pass the check and do not accept a `Blocked:` note for it.
 
 ## Builder Dispatch Rule
 
@@ -142,10 +148,6 @@ Later use cases build on the finished code of earlier ones; never decompose a us
 - Re-dispatch a task once when its `Blocked:` reason is only unproven parity or a blocked predecessor; those are not valid reasons.
 - A task with a `Blocked:` note is not a reason to stop: continue with the other tasks and folders, and list every blocked task with its reason in the final status.
 - Finish Phase 3 only when no `TASKS.md` contains an unchecked task without a `Blocked:` note.
-
-## Context7 Rule
-
-Use Context7 proactively when downstream roles need Go best practices, package guidance, framework documentation, or current implementation patterns.
 
 ## Output Format
 
@@ -159,7 +161,7 @@ When coordinating work, always produce:
 
 ## Guardrails
 
-- **Do not stop until the workflow is complete.** A subjective sense of "done" is not a stopping condition. Run the `orchestrator-completion` skill checklist before every phase transition and before declaring the full workflow finished. If any checklist item fails, continue working rather than stopping.
+- **Do not stop until the workflow is complete.** A subjective sense of "done" is not a stopping condition. Every phase transition needs a passing Verifier gate, or a gate closed by the three-run rule; run the `orchestrator-completion` checklist once before declaring the full workflow finished. If a check fails, continue working rather than stopping.
 - Do not start code generation without a specification.
 - Do not skip the planning phase between specification and implementation.
 - Do not expand scope without an explicit decision log entry.

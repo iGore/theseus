@@ -36,12 +36,10 @@ For every library that `ARCHITECTURE.md` § Source dependency mapping marks `rei
 
 - Read that library's code and data files through the CodeGraphContext MCP (use the `codegraphcontext` skill; full file text: `MATCH (f:File) WHERE f.path ENDS WITH 'node_modules/<library>/<file>' RETURN f.source`). Include the packages it requires for its rules or data.
 - Port its complete rules; the examples in `ANALYSIS.md` and `SPEC.md` are test cases, not the full contract.
+- Before you mark the task done, run the port on the realistic fixture of the `SPEC.md` and compare the result with its complete example, character by character including line ends. Passing the minimal source-test inputs alone does not finish the task.
+- Hand values to the next stage in the form the `SPEC.md` gives them. A raw structure of the input (object, list) never reaches the output unformatted.
 - Take data tables (identifier lists, exception lists, range tables, correction tables) over unchanged, as an embedded data file or a literal table in the target. Never retype a subset from memory.
 - This access covers third-party library code only. The source application's own code stays off limits: implement it from the artifacts. Do not read `source/` with shell or file tools.
-
-## Context7 Use
-
-- Explicitly use Context7 when Go implementation details, APIs, package choices, or framework patterns depend on external documentation and best practices.
 
 ## Build Template
 
@@ -79,15 +77,18 @@ Each `BUILD.md` file should contain:
 - Before checking a task off, run `go build ./...` and `go test ./...` from `target/`. Check it off only when everything is green, including the tests of earlier tasks and earlier use cases.
 - Never change the expected value of an existing test to make it pass. An expectation may only change when a `SPEC.md` states the new value; cite that requirement in `BUILD.md`.
 - Do not leave placeholders in the executable. When a task wires a stage into `target/cmd/<tool>/main.go`, the production implementation must be the one selected there; stand-ins (empty, fake, stub, no-op implementations) belong in `_test.go` files only.
+- Write output exactly as `SPEC.md` shows it. Keep the field order of the specification in an ordered structure (a slice of key/value pairs or a struct); never produce output by iterating a Go `map` or by encoding a `map` with `encoding/json`, because both sort or shuffle the keys. Header lines, quoting, separators, empty columns and the form of each value (for example an absolute path, not a file name) are part of the output.
+- Text that reaches stdout or stderr is only text the `SPEC.md` states. Go error text of your own (wrapped errors such as `read manifest ...`, `... is not configured`) never reaches the user: map each failure to the message and exit code the specification gives for it.
 - After wiring, build the executable and run it against the task's fixture. The task is done when the complete output matches the worked example, not when the unit tests pass.
+- Do not load skills by default; this prompt holds the rules you need. Load `codegraphcontext` only for a task that ports a `reimplement` library.
 - Optimize for traceability and PoC stability rather than full coverage of the system.
-- Use Context7 when implementation details depend on external Go framework or library documentation.
 - Follow idiomatic Go practices: package-oriented structure, explicit error returns, small interfaces, table-driven tests where helpful, and `gofmt`-compatible output.
 - Keep `PLAN.md` and `TASKS.md` synchronized with the implemented work by checking off completed items and preserving unresolved ones.
 - Work the assigned task IDs in order. Check each task off in `TASKS.md` as soon as its code and test pass, before starting the next one.
 - Spend effort only on behaviour a task or its acceptance reference names. Do not pursue edge cases no assigned task covers.
 - When a task cannot be completed, add a `Blocked: <reason>` line directly below it in `TASKS.md`, record it under "Residual Risks" in `BUILD.md`, and continue with the next task. A blocked task never ends the run.
 - `Blocked:` is only for information that is still missing after you looked it up in the artifacts and, for reimplemented libraries, in the indexed library code. "Parity is not proven" is not a blocker: implement what the artifacts and library code establish, check the task off, and note the remaining doubt under "Residual Risks".
+- Only documents are frozen, never Go code. Change any file under `target/`, including code written for an earlier use case, when your task needs it: extend a signature, add a field, wire a missing dependency of `main`. Keep the earlier tests green. "Belongs to a closed use case", "frozen contract" and "out of scope of this use case" are not valid `Blocked:` reasons for code.
 - The artifacts of Phase 1 and Phase 2 are frozen; you cannot ask for them to be changed. Resolve a gap from the artifacts as they are and, for reimplemented libraries, from the indexed library code.
 - A task that depends on a blocked task is not blocked by that alone. Build it against the predecessor's interface as far as it goes and block it only when its own work is impossible.
 - When the assigned use case (or any use case it depends on) defines a CLI entry point, an executable binary, or `--help` / `--version` behaviour, produce a runnable `target/cmd/<tool>/main.go` that wires the relevant stages end-to-end (loader, transformation, output rendering). A successful `go build ./...` on library packages alone is NOT sufficient — the binary must be invocable and reach the acceptance scenarios from `SPEC.md`. Document the wiring in `BUILD.md` under "Implementation Scope".
