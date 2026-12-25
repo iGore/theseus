@@ -117,6 +117,12 @@ MUST reconstruct the algorithm exactly, not paraphrase it:
   record or an output stream. For every other library record the call site and
   the behaviour the application relies on, and do not read its code; the
   Architect decides its replacement from that.
+- When a value the application did not construct itself (one produced by the
+  runtime or a library) is later used as data — iterated, merged into a record,
+  or written to an output — record its concrete shape: the fields it carries,
+  their order and their values. Take the shape from the producing code or its
+  documentation. Where neither is available, mark it `uncertain`; never state
+  that such a value is empty or has no fields without evidence.
 
 ### 6. Output Field Order, Provenance & Sentinels
 

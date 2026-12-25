@@ -90,6 +90,8 @@ These are out of scope. They are never tasks, blockers, or open risks:
 - behaviour on platforms other than the one the target is built and tested on (for example Windows paths and shells)
 - byte-exact reproduction of source-runtime artifacts: stack traces, runtime version banners, and the runtime's handling of invalid Unicode
 
+This covers diagnostic text the runtime prints on its own. A runtime or library value that the application passes on as data into its own records or output is application behaviour and stays in scope.
+
 ## Parity verification (manual only)
 
 Comparing the target with the original application is a manual step the

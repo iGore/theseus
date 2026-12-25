@@ -2,6 +2,7 @@
 name: architect
 description: Derives the target architecture, package choices, and implementation structure from the specification.
 mode: subagent
+model: openai/gpt-6.2-sol
 reasoningEffort: high
 temperature: 0.1
 tools:

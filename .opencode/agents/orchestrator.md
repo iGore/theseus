@@ -2,7 +2,7 @@
 name: orchestrator
 description: Strictly coordinates the migration workflow and never performs specialist stage work itself.
 mode: primary
-model: openai/gpt-6.2-sol
+model: openai/gpt-6.1-terra
 steps: 250
 reasoningEffort: high
 tools:
