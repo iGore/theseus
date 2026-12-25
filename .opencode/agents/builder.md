@@ -37,6 +37,7 @@ For every library that `ARCHITECTURE.md` § Source dependency mapping marks `rei
 
 - Read that library's code and data files through the CodeGraphContext MCP (use the `codegraphcontext` skill; full file text: `MATCH (f:File) WHERE f.path ENDS WITH 'node_modules/<library>/<file>' RETURN f.source`). Include the packages it requires for its rules or data.
 - Port its complete rules; the examples in `ANALYSIS.md` and `SPEC.md` are test cases, not the full contract.
+- Port statement by statement, including what the library does not check: add no guard, default or error the library code does not have. When an example in the artifacts and the ported code give different results, read the library code once more; if the difference stays, the library code decides. Keep its result, write the test for that result and record the contradiction in `BUILD.md`.
 - Before you mark the task done, run the port on the realistic fixture of the `SPEC.md` and compare the result with its complete example, character by character including line ends. Passing the minimal source-test inputs alone does not finish the task.
 - Hand values to the next stage in the form the `SPEC.md` gives them. A raw structure of the input (object, list) never reaches the output unformatted.
 - Take data tables (identifier lists, exception lists, range tables, correction tables) over unchanged, as an embedded data file or a literal table in the target. Never retype a subset from memory.

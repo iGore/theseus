@@ -123,6 +123,13 @@ MUST reconstruct the algorithm exactly, not paraphrase it:
   their order and their values. Take the shape from the producing code or its
   documentation. Where neither is available, mark it `uncertain`; never state
   that such a value is empty or has no fields without evidence.
+- When you name an input on which a library fails, trace that failure the same
+  way as a success: find the statement that throws and record the error type
+  and its exact message. A failure can come from a statement that is no rule of
+  the library (an unchecked access, a fall-through); a description of what the
+  library accepts does not tell which one it is. Where the trace does not reach
+  a throwing statement, mark the failure `uncertain`; never state a message
+  that the trace did not produce.
 
 ### 6. Output Field Order, Provenance & Sentinels
 
