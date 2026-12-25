@@ -90,14 +90,6 @@ Produce exactly one artifact: `TASKS.md`
 | Parallel opportunities     | [N]   |
 | MVP scope (P1 stories)     | [N]   |
 
-## Dependency Graph
-
-<!--
-  Show task dependency relationships. Use task IDs.
--->
-
-[Compact text or ASCII graph showing task ordering]
-
 ## Task Format Rules
 
 Every task MUST use this exact checklist format:
@@ -225,7 +217,7 @@ After generating `TASKS.md`, include a brief summary at the end of the artifact 
 ## Output Rules
 
 - Keep tasks concrete enough for coding, testing, and build verification.
-- Cut tasks as small as possible: one task is one function (or one type with its constructor) together with its test. Prefer many small tasks over few large ones; there is no upper limit on the number of tasks. Split any task that would touch more than one function with its own behaviour. Do not create tasks for documentation.
+- Cut tasks as small as possible: one task is one function (or one type with its constructor) together with its test. An unexported helper that only this function calls belongs to the same task. The `Depends:` notes are the only place dependencies are recorded; do not draw them a second time. Prefer many small tasks over few large ones; there is no upper limit on the number of tasks. Split any task that would touch more than one function with its own behaviour. Do not create tasks for documentation.
 - Order the tasks bottom-up. Start with the functions that depend on nothing else in the target (pure helpers, parsers, lookups, data tables). Continue with functions that only call functions built by earlier tasks. Put the functions that combine them after that, and the wiring last.
 - Write every task test-first. Each task names: the function signature, its file, its test file, and the test cases as exact input and exact expected output. Use the source test cases from `SPEC.md` § Source Test Cases (`TC-...`) that exercise this function first, then the worked examples of the spec. A task without at least one concrete test case is not allowed.
 - The last tasks of every `TASKS.md` are, in this order: (1) wire this use case's stage into `target/cmd/<tool>/main.go` as `ARCHITECTURE.md` assigns it, replacing any placeholder; (2) a test that builds the executable, runs it against a temporary fixture and compares the complete output (stdout, stderr, exit code) with a worked example from `SPEC.md`. At least one of these tests uses the realistic fixture of the `SPEC.md`, built as real input files, not only a minimal test input. Write one such executable test for every output format and every error exit the use case's `SPEC.md` shows a complete example for. If the executable cannot produce that output because a dependency of `main` is still missing, add the task that provides it to this `TASKS.md`, even when another use case was meant to own it. A use case whose code is not reachable from the executable is not done.

@@ -52,6 +52,10 @@ Each `SPEC.md` file should use the following reusable feature specification stru
 **Status**: Draft  
 **Input**: User description: "$ARGUMENTS"
 
+## Scope *(mandatory)*
+
+[What this slice covers and where it ends: the neighbouring slices that own what is left out]
+
 ## User Scenarios & Testing *(mandatory)*
 
 <!--

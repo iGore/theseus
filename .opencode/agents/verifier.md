@@ -127,7 +127,7 @@ Use cases are decomposed, built and verified one at a time. When the Orchestrato
 - [ ] Every task line follows the format `- [ ] T001 ...` or `- [x] T001 ...`
 - [ ] Every task has an explicit `Depends:` note
 - [ ] Every task has a `Test:` note with at least one exact input and expected output
-- [ ] Every task covers one function (or one type); no task depends on a later task
+- [ ] Every task covers one function, or one type with its constructor; an unexported helper that only this function calls counts as part of it; no task depends on a later task
 - [ ] The last tasks wire the stage into `target/cmd/<tool>/main.go` and test the built executable
 - [ ] Every story-phase task carries a `[USN]` label
 - [ ] **No unchecked task remains without a `Blocked:` note** — search for `- [ ]`; FAIL for each one that has no `Blocked: <reason>` line directly below it, and list every blocked task with its reason in the report
