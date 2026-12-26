@@ -81,6 +81,8 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Every output format and every error exit the item covers has one complete example (all lines, header, quoting, field order, exact value forms, exit code); FAIL for "unspecified" or prose-only formats
 - [ ] Each of these complete examples uses the realistic fixture of `ANALYSIS.md`; FAIL when a format is shown only for a minimal test input
 - [ ] No requirement or example is limited to what the source tests assert ("not asserted", "not part of this contract") where `ANALYSIS.md` records the behaviour from code or documentation
+- [ ] Where several requirements write the same output value, the `SPEC.md` states their order and has an example whose input makes them collide
+- [ ] Every condition `ANALYSIS.md` attaches to a rule appears in the matching requirement; FAIL when a conditional rule is stated as unconditional or a condition has no example for both outcomes
 - [ ] Does NOT contain `[NEEDS CLARIFICATION]` without a corresponding open decision entry
 
 **Phase 1 result**: all checks pass → Phase 1 complete and closed. Any fail → repair inside Phase 1 and run this gate again. Phase 1 artifacts are frozen once this gate has passed, so judge strictly.
