@@ -90,7 +90,7 @@ These are out of scope. They are never tasks, blockers, or open risks:
 - behaviour on platforms other than the one the target is built and tested on (for example Windows paths and shells)
 - byte-exact reproduction of source-runtime artifacts: stack traces, runtime version banners, and the runtime's handling of invalid Unicode
 
-This covers diagnostic text the runtime prints on its own. A runtime or library value that the application passes on as data into its own records or output is application behaviour and stays in scope.
+This covers only what the runtime adds to a diagnostic from its own state: the call stack, source locations and source excerpts. What the executed code determines stays in scope, also when no application code handles the failure and the runtime is the one that prints it: the kind of failure, its message, the stream it is written to and the exit status. A runtime or library value that the application passes on as data into its own records or output is application behaviour and stays in scope.
 
 ## Parity verification (manual only)
 
