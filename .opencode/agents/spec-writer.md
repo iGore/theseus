@@ -226,6 +226,7 @@ Each `SPEC.md` file should use the following reusable feature specification stru
 - When an example in `ANALYSIS.md` contradicts its own derivation or a documented output sample, do not copy it; mark the item for the Analyzer before the Phase 1 gate.
 - When several rules write the same output value, state the order they run in and which one wins, and give one example whose input makes them collide. An example in which only one of them applies does not show the order.
 - Carry every condition of a rule in `ANALYSIS.md` into the requirement. Do not turn a conditional rule into an unconditional one, and give each condition one example where it holds and one where it does not.
+- When `ANALYSIS.md` marks a value `uncertain`, write its most likely value into the requirement and its example and keep the mark. Never replace it with a statement that the value depends on the runtime or is not fixed: every value that reaches an output has one required form.
 - State which records appear in the output for the fixture, including the ones a reader would not expect (for example packages that are installed but not declared).
 - Later phases cannot return to the specification. A requirement without exact input and expected output cannot be built test-first, so do not leave one.
 - Record relevant files for that requirement inside its `specs/<use-case-slug>/` folder.
