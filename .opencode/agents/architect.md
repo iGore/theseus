@@ -74,7 +74,7 @@ One table row for every third-party library in the dependency inventory of `ANAL
 
 ### 5. Implementation Order
 
-- practical build order for the bounded slice, bottom-up: use cases whose functions call nothing else come first (levels from the `Function Inventory` in `ANALYSIS.md`), the use case that owns the entry point comes early enough that every later use case can be run through the executable
+- practical build order for the bounded slice, bottom-up: use cases whose functions call nothing else come first (levels from the `Function Inventory` in `ANALYSIS.md`), the use case that owns the entry point comes early enough that every later use case can be run through the executable. Check the order against the specs: every complete output example of a use case must be producible by the stages wired up to and including that use case; when one is not, move the use case behind the stages its examples need
 - for every use case: the stage it adds to the executable and where in `target/cmd/<tool>/main.go` that stage is wired in. Every use case wires its own stage; no use case may leave its stage behind a placeholder for a later one. Every dependency the entry point needs to run a normal invocation (loader, checker, renderer, output sink, ...) has exactly one owning use case in this list; a dependency without an owner is a gap in the architecture
 - for every package shared by several use cases (scaffolding, CLI entry point, shared models): the one use case that builds it
 

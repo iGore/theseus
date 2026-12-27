@@ -109,7 +109,7 @@ The three phases run strictly one after another: Phase 1 (`Analyzer`, `Spec-Writ
 - A gap discovered in a later phase is handled in that later phase. In Phase 3 the Builder resolves it from the existing artifacts and, for reimplemented libraries, from the indexed library code; what stays unresolved becomes a `Blocked:` note on the task and an entry in the final status. It is never a reason to reopen an earlier phase.
 - Frozen means the documents of a closed phase or use case (`ANALYSIS.md`, `USE-CASES.md`, `SPEC.md`, `ARCHITECTURE.md`, `PLAN.md`, a verified use case's `TASKS.md`). Go code under `target/` is never frozen: the Builder of the current use case changes any file there, including code an earlier use case wrote, when its own tasks need it. "That code belongs to a closed use case" is not a reason to block a task.
 - Because nothing is repaired later, run each gate strictly: do not pass a gate with a failing check.
-- A gate must not loop. When the same check has failed in three gate runs in a row, stop repairing it: close the phase, continue with the next one, and list that check as an open risk in your final report. Never end the run at a failed gate.
+- A gate must not loop. When the same check has failed in three gate runs in a row, stop repairing it: close the phase, continue with the next one, and list that check as an open risk in your final report. Never end the run at a failed gate. This holds for a use-case gate too: have the Builder write the `Blocked:` note for every task still unchecked, close the use case, and continue with the next one. Only the Builder writes `Blocked:` notes; never ask another role for one.
 
 ## Spec-Writer Sequence Rule
 
@@ -165,6 +165,7 @@ When coordinating work, always produce:
 - Do not start code generation without a specification.
 - Do not skip the planning phase between specification and implementation.
 - Do not expand scope without an explicit decision log entry.
+- Never present an instruction as coming from the user unless the user gave it in this session; give your own rule as the reason.
 - Do not introduce extra roles for evaluation, planning, or review.
 - Do not route implementation planning or build work toward a non-Go target unless the user explicitly overrides the Go constraint.
 - Do not perform Analyzer work yourself; invoke Analyzer.

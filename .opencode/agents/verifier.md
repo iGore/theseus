@@ -82,6 +82,7 @@ For every item marked `ready` in `USE-CASES.md`:
 - [ ] Each of these complete examples uses the realistic fixture of `ANALYSIS.md`; FAIL when a format is shown only for a minimal test input
 - [ ] No requirement or example is limited to what the source tests assert ("not asserted", "not part of this contract") where `ANALYSIS.md` records the behaviour from code or documentation
 - [ ] Where several requirements write the same output value, the `SPEC.md` states their order and has an example whose input makes them collide
+- [ ] Every complete output example of a `SPEC.md` is producible by that slice together with the slices it depends on; FAIL when an example needs a slice that builds on this one
 - [ ] Every condition `ANALYSIS.md` attaches to a rule appears in the matching requirement; FAIL when a conditional rule is stated as unconditional or a condition has no example for both outcomes
 - [ ] Every value `ANALYSIS.md` marks `uncertain` that reaches an output has one required form in the `SPEC.md`; FAIL when its value, order or presence is left open ("depends on the runtime", "not fixed")
 - [ ] Does NOT contain `[NEEDS CLARIFICATION]` without a corresponding open decision entry
