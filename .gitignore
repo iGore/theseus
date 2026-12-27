@@ -2,3 +2,4 @@
 .codex/config.local.toml
 .codex/secrets.toml
 opencode.local.jsonc
+/target/license-checker
