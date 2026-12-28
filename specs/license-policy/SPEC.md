@@ -1,157 +1,137 @@
-# Feature Specification: License Policy and Early Failure
+# Feature Specification: Enforce license policy
 
-**Created**: 2026-12-27  
+**Created**: 2026-12-28  
 **Status**: Draft  
-**Input**: F-008 — License policy and early failure.
+**Input**: F-006 — Enforce license policy
 
 ## Scope
 
-Validate CLI policy combinations, issue comma warnings, and apply `failOn` or `onlyAllow` to the ordered F-007 selection before invoking the callback. F-002 owns parsing; F-007 owns normalization and filtering; F-009 and F-010 own report formatting and delivery. Help and version precede these gates and belong to F-001. [SA-001] [SA-002]
+Prepare license-policy tokens and check the F-005 restricted record map before returning its callback or allowing F-007 to render. F-001 owns argument parsing, simultaneous-flag rejection and comma warnings; F-005 owns normalized records, color sentinels, filtering and callback error creation; F-007 owns all successful report formats and sinks. This slice does not serialize successful reports. [SA-01] [SA-02]
+
+Evidence: [SA-01] `specs/ANALYSIS.md` § F-005/F-006 postprocessing and Output Field Contract; [SA-02] `specs/USE-CASES.md` F-006 and dependencies `specs/cli-invocation/SPEC.md`, `specs/result-selection/SPEC.md`; [SA-03] `specs/ANALYSIS.md` § Source Test Inventory and Untested behaviour; [SA-04] CodeGraphContext `lib/index.js::init`, line 261, indexed function body; [SA-05] `specs/ANALYSIS.md` § Realistic fixture.
 
 ## User Scenarios & Testing
 
-### User Story 1 - Reject forbidden licenses (Priority: P1)
+### User Story 1 — Reject forbidden licenses (Priority: P1)
 
-An auditor stops a scan on the first exactly forbidden license. **Why this priority**: it enforces a deny policy. **Independent Test**: use the realistic fixture and `--failOn MIT`; compare the streams and exit below.
+A user stops a scan when a selected package has an explicitly forbidden license.
 
-1. **Given** the realistic fixture and `--failOn MIT`, **When** policy runs, **Then** alpha's `MIT OR ISC` does not match but app's `MIT` does, and the complete failure is the failOn example below. [SA-003]
-2. **Given** selected `{"a@1":{"licenses":["MIT","ISC"]},"b@1":{"licenses":"MIT"}}` and `failOn:"MIT"`, **When** policy runs, **Then** the array does not match, `b@1` triggers `Found license defined by the --failOn flag: "MIT". Exiting.\n` on stderr, stdout is empty, and exit is 1. [SA-002]
-3. **Given** selected `{"a@1":{"licenses":"ISC"}}` and `failOn:" MIT ; ; ISC "`, **When** policy runs, **Then** stderr is `Found license defined by the --failOn flag: "ISC". Exiting.\n`, stdout is empty and exit is 1. [SA-002]
+**Why this priority**: A forbidden dependency must not reach reporting as an apparently successful scan.
 
-### User Story 2 - Permit specified licenses (Priority: P2)
+**Independent Test**: Apply `failOn:"ISC"` to the F-005 realistic fixture map and compare the complete failure output below.
 
-An auditor stops on the first license that has no allowed match. **Why this priority**: an allow policy complements denial. **Independent Test**: use the realistic fixture and `--onlyAllow MIT`; compare its complete diagnostic below.
+**Acceptance Scenarios**:
 
-1. **Given** the realistic fixture, **When** `--onlyAllow MIT` is applied, **Then** alpha, app, and beta pass, deep fails, stdout is empty, and stderr and exit match the onlyAllow example below. [SA-003]
-2. **Given** `{"a@1":{"licenses":["MIT","ISC"]}}`, **When** `onlyAllow:"MIT"` is applied, **Then** the record passes unchanged; with `onlyAllow:"IT"` it fails with stderr `Package "a@1" is licensed under "MIT,ISC" which is not permitted by the --onlyAllow flag. Exiting.\n`, empty stdout and exit 1. [SA-002]
-3. **Given** `{"a@1":{"licenses":"MIT OR ISC"}}`, **When** `onlyAllow:"IT"` is applied, **Then** it passes unchanged because `IT` is a substring; `onlyAllow:"BSD"` instead fails with stderr `Package "a@1" is licensed under "MIT OR ISC" which is not permitted by the --onlyAllow flag. Exiting.\n`, empty stdout and exit 1. [SA-002]
+1. **Given** the realistic fixture and no color, **When** `--failOn ISC` runs, **Then** the first record `@team/a@1.0.0` triggers the exact failOn diagnostic below, stdout is empty and exit is 1. [SA-01] [SA-05]
+2. **Given** the same fixture with `packages:"b@1.0.0"` and `failOn:"MIT"`, **When** checked, **Then** `["BSD-3-Clause","MIT"]` does not match the string `"MIT"` and the same one-record map proceeds to the callback. [SA-01]
+3. **Given** the fixture with `packages:"dev@1.0.0"` and `failOn:"ISC"`, **When** checked, **Then** dev causes the same ISC diagnostic; with `packages:"b@1.0.0"` instead, there is no breach. [SA-01] [SA-05]
 
-### User Story 3 - Validate policy invocation (Priority: P3)
+### User Story 2 — Permit listed licenses (Priority: P2)
 
-A user receives immediate feedback about conflicting flags or comma-separated values. **Why this priority**: this prevents misconfiguration before report generation. **Independent Test**: invoke the controlled examples below without relying on scan contents.
+A user identifies the first selected package not matching any permitted token.
 
-1. **Given** `--failOn MIT --onlyAllow ISC`, **When** invoked without help or version, **Then** the conflict example below exits 1 before scanning. [SA-002]
-2. **Given** the realistic fixture, **When** `--failOn 'MIT,ISC'` is invoked with JSON and `--packages app@1.0.0`, **Then** it warns, treats the comma as part of one token, and produces the complete warning/pass example below. [SA-002] [SA-003]
-3. **Given** the realistic fixture, **When** `--onlyAllow 'MIT,ISC'` is invoked, **Then** it warns and fails on alpha, with the exact two stderr lines below. [SA-002] [SA-003]
-4. **Given** both flags truthy and help or version also requested, **When** invoked, **Then** F-001's help/version branch wins and no policy diagnostic is emitted. [SA-002]
-5. **Given** a successful direct `init` scan selecting `{"a@1":{"licenses":"MIT"}}`, **When** both `onlyAllow:"MIT"` and `failOn:"MIT"` are supplied, **Then** stderr is `Found license defined by the --failOn flag: "MIT". Exiting.\n`, stdout is empty, exit is 1, and no callback runs. [SA-002]
-6. **Given** the same selected record, **When** direct `init` is supplied `onlyAllow:" ; "`, **Then** it invokes `(null,{"a@1":{"licenses":"MIT"}})` with empty stdout and stderr and no exit; **When** supplied `onlyAllow:"ISC"` instead, **Then** it exits 1 with the exact onlyAllow diagnostic in the derived empty-list examples. [SA-002]
-7. **Given** direct `init` with `failOn:42` and no exception handler, **When** it tokenizes policy before resolving, **Then** it throws TypeError, never calls the resolver or callback, and the process exits 1 with empty stdout and the native diagnostic described below. [SA-002]
+**Why this priority**: Allowlisting supports a complementary policy and needs the source's precise string and array semantics.
+
+**Independent Test**: Apply `onlyAllow:"ISC"` to the realistic fixture and compare the complete onlyAllow failure below.
+
+**Acceptance Scenarios**:
+
+1. **Given** the realistic fixture and `onlyAllow:"ISC"`, **When** checked, **Then** `@team/a` passes and `b@1.0.0` fails with the exact array diagnostic below, stdout empty and exit 1. [SA-01] [SA-05]
+2. **Given** a single selected record `x@1` with `licenses:"MIT OR ISC"`, **When** `onlyAllow:"MIT"` is checked, **Then** it passes by substring; **when** its license is `["MIT OR ISC","BSD"]`, **then** it fails because neither element equals `"MIT"`. [SA-01] [SA-04]
+3. **Given** selected `x@1` with `licenses:["BSD-3-Clause","MIT"]`, **When** `onlyAllow:" ISC ; MIT "` is checked, **Then** it passes by exact array-element match; with `onlyAllow:"ISC"` it fails. [SA-01]
+
+### User Story 3 — Handle policy edge cases (Priority: P3)
+
+A user gets consistent behavior for whitespace-only lists, colored sentinels and overlapping library options.
+
+**Why this priority**: These inputs can otherwise silently change the policy decision.
+
+**Independent Test**: Feed prepared F-005 maps and the policy options in the worked examples below to the policy stage.
+
+**Acceptance Scenarios**:
+
+1. **Given** the fixture, **When** `onlyAllow:" ;  ; "` is supplied, **Then** the token list is empty, the check is disabled and the entire map proceeds unchanged; `onlyAllow:"ISC"` instead rejects b. [SA-04] [SA-05]
+2. **Given** `x@1` with colored license `"\u001b[1m\u001b[31mUNLICENSED\u001b[39m\u001b[22m"`, **When** `failOn:"UNLICENSED"` is applied, **Then** it passes; the uncolored `"UNLICENSED"` fails. With `onlyAllow:"UNLICENSED"` the colored scalar passes by substring. [SA-01] [SA-02]
+3. **Given** a direct library call with `onlyAllow:"ISC"` and `failOn:"MIT"` and a map containing `x@1` with license `"ISC"`, **When** prepared, **Then** failOn wins the list-selection collision, onlyAllow remains empty and the record passes. The CLI instead rejects both truthy flags before this stage. [SA-04] [SA-02]
+4. **Given** the realistic fixture variant and package restriction specified below, with `i@1.0.0.licenses` equal to numeric `7`, **When** `onlyAllow:"MIT"` is active, **Then** the unchecked `indexOf` call raises the exact TypeError below, stdout is empty and exit is 1; **when** `onlyAllow:" ; "` is supplied instead, **then** the call is skipped and the one-record map passes unchanged. [SA-01] [SA-04] [SA-05]
 
 ### Edge Cases
 
-- A truthy string containing only semicolons and whitespace becomes an empty list: `failOn:" ; "` and `onlyAllow:" ; "` both run no policy; absent or empty-string options also run no policy. A nonempty allow list rejects a record with no match. [SA-002]
-- Policy runs after selection: excluded packages cannot violate it. Empty selected maps pass without a new error, though an existing F-007 error still reaches the callback. [SA-002]
-- A direct library caller can supply both options: `failOn` overwrites `onlyAllow`, unlike the CLI preflight. With `{onlyAllow:"MIT",failOn:"MIT"}` and record `MIT`, it exits 1; with `{onlyAllow:"ISC",failOn:" ; "}`, neither policy runs and the callback succeeds. [SA-002]
-- A truthy non-string chosen direct policy value such as `failOn:42` throws at `.split` before the resolver is called; no callback is invoked. [SA-002]
-- Tests TC-001–TC-009 below are requirements on their historical inputs and assertions, with the explicitly stated fixture limitations. [SA-004]
+- Empty restricted map performs no checks and passes through its existing error and map. Empty policy lists disable their respective checks, even for an all-whitespace truthy argument. [SA-04]
+- Original license values, including stars, case, arrays and ANSI bytes, are not normalized by policy. Matching is case-sensitive. [SA-01]
+- Policy failure precedes callback error reporting, even if an earlier stage already recorded an error. Independent earlier debug or F-001 warning output is not retracted. [SA-01] [SA-04]
 
 ## Requirements
 
 ### Functional Requirements
 
-- **FR-001**: The CLI MUST check truthy `failOn` and `onlyAllow` together after help/version and before scanning; on conflict emit the exact conflict diagnostic and terminate 1, without warning or report. `failOn:"",onlyAllow:"MIT"` is not a conflict. [SA-002]
-- **FR-002**: For a truthy chosen CLI policy argument containing `,`, MUST emit exactly the warning below on stderr and continue; absence of a comma emits no warning. Do not split on commas. [SA-002]
-- **FR-003**: Before calling the resolver, MUST initialize both policy lists empty, select truthy `onlyAllow`, then independently overwrite that choice with truthy `failOn`; split only the selected value on `;`, trim each token and discard empty tokens. Falsy options or an empty token list activate no policy. `"; MIT ; ; ISC "` becomes `["MIT","ISC"]`; `"MIT,ISC"` becomes `["MIT,ISC"]`. A truthy non-string selected value without a callable `.split` MUST throw a TypeError before the resolver or callback. [SA-002]
-- **FR-004**: MUST process records in F-007 order; `failOn` uses strict equality between an entire license value and a token, not array membership or substring matching. First match terminates 1 with the exact diagnostic, no callback or report. `"MIT"` matches `"MIT"`; `"MIT OR ISC"` and `["MIT"]` do not. [SA-002]
-- **FR-005**: `onlyAllow` MUST permit a record if any token has `licenses.indexOf(token) !== -1`, using JavaScript string substring or array exact-element semantics; otherwise terminate 1 on the first violation with the exact diagnostic. `"MIT OR ISC"` contains `"IT"` but `["MIT","ISC"]` does not contain element `"IT"`. No SPDX satisfaction is used. [SA-002]
-- **FR-006**: On no violation MUST pass `(err || null, restricted)` to the callback, preserving the selected map, its fields and order, and any truthy F-007 error; a truthy error is also sent to the debug sink. For `err:null` and `{"a@1":{"licenses":"MIT"}}` with `onlyAllow:"MIT"`, callback receives `(null,{"a@1":{"licenses":"MIT"}})`. [SA-002]
-- **FR-007**: MUST preserve all source assertions TC-001–TC-009 under their stated historical inputs, without treating the stubbed `process.exit` as an actual process termination. [SA-004]
+- **FR-001**: MUST prepare policy lists with the ordered table below, before resolver I/O. `onlyAllow:" MIT ; ; ISC "` yields `["MIT","ISC"]`; `" ; "` yields `[]`. [SA-04]
+- **FR-002**: MUST enforce exact failOn array membership against each whole license value after all F-005 restrictions. `"ISC"` matches `"ISC"`; `["ISC"]` does not match `"ISC"`. [SA-01]
+- **FR-003**: MUST enforce onlyAllow as any-token string substring or array element match, not SPDX satisfaction, by calling `licenses.indexOf` without a type guard for each token when the list is nonempty. `"MIT OR ISC"` with token `"MIT"` passes, whereas `"ISC"` with `"MIT"` fails; numeric `7` with `"MIT"` throws the TypeError below. An empty list skips the call and numeric `7` passes unchanged. [SA-01] [SA-04]
+- **FR-004**: MUST stop at the first violating restricted record in its existing enumeration order, emit the exact applicable diagnostic and exit 1 before callback or rendering. Fixture ISC failures are specified below. [SA-01]
+- **FR-005**: On no violation MUST preserve and forward the identical restricted map and existing callback error; no policy output or exit is generated. Example a map `{x@1:{licenses:"ISC"}}` with `failOn:"MIT"` and error `null` passes unchanged. [SA-04]
+- **FR-006**: MUST retain ANSI bytes in matching and diagnostic interpolation and reproduce JS array-to-string comma joining. For `["BSD-3-Clause","MIT"]` and `onlyAllow:"ISC"` diagnostic value is `BSD-3-Clause,MIT`. [SA-01]
+- **FR-007**: MUST reproduce the source-test assertions in the table, with cooperating dependencies. Historical fixture R is not assumed to be the realistic fixture. [SA-03]
+- **FR-008**: Direct calls with both truthy options MUST prepare only failOn; CLI conflict handling remains F-001's responsibility. Example `onlyAllow:"ISC",failOn:"MIT"` and license `"ISC"` passes; `failOn:"ISC"` with same onlyAllow fails. [SA-04]
 
 ### Output Contract
 
-Policy success emits no policy-owned stdout, stderr, file, header, indentation, or newline; it passes the F-007 map through unchanged. Its ordered keys are JS UTF-16 lexical selection order; full field order and conditional presence are the F-007 output contract in `specs/record-selection/SPEC.md` § Output Contract. The policy does not alter sentinels `UNKNOWN` or `UNLICENSED`, arrays, fields, or ordering. Report output is subsequently owned by F-009/F-010. [SA-002]
+Input is F-005's ordered map of `<name>@<version>` records, with `licenses` normally a string or array but potentially a non-indexable value such as `7`, and all other fields preserved. No new fields, aggregation, header or successful report bytes are produced; passing delivers the same map and error to the callback. Enumeration is the actual F-005 restricted-map own-key order: retained rows preserve UTF-16 lexical order; UNKNOWN bypass affects retention only, not relative order. Exact sentinels `UNKNOWN`, `UNLICENSED`, `Undefined`, guessed `*` suffixes and colored sentinels are passed through unmodified. On a violation stdout is empty, stderr has exactly one LF-terminated line below, and status is 1; no output file is created by this stage. Prior debug/warning bytes are excluded from these examples. [SA-01] [SA-02]
 
-Policy failure emits no report or callback: stdout `""`; stderr is exactly one of these UTF-8 lines with a single trailing LF; exit `1`: [SA-002]
+**Complete realistic fixture failure examples**, derived from code: use `/audit/desk`, `/audit/layout.json`, cwd `/audit/desk`, `--no-color --json --relativeLicensePath --customPath /audit/layout.json` as in [SA-05], with no debug environment. Before policy, the twelve records in order are `@team/a@1.0.0`, `b@1.0.0`, `c@1.0.0`, `d@1.0.0`, `desk@1.0.0`, `dev@1.0.0`, `e@1.0.0`, `extra@1.0.0`, `f@1.0.0`, `g@1.0.0`, `h@1.0.0`, `i@1.0.0`; installed undeclared `extra` and dev are included, missing and opt are absent. Full field values and order are the complete map in [SA-02].
+
+| Additional argument | Complete stdout | Complete stderr (`\n` = LF) | Exit |
+|---|---|---|---|
+| `--failOn ISC` | `""` | `Found license defined by the --failOn flag: "ISC". Exiting.\n` | 1 |
+| `--onlyAllow ISC` | `""` | `Package "b@1.0.0" is licensed under "BSD-3-Clause,MIT" which is not permitted by the --onlyAllow flag. Exiting.\n` | 1 |
+
+For a passing fixture, `failOn:"NOT-IN-FIXTURE"` preserves exactly the twelve-record map and `error:null` from [SA-02]; policy writes zero bytes to both streams. Any subsequent JSON, file or other report belongs to F-007. [SA-01] [SA-02]
+
+**Non-indexable realistic fixture variant**, derived from code: replace only `/audit/desk/node_modules/i/package.json` with `{"name":"i","version":"1.0.0","licenses":[{"type":7}]}`; no files exist in that package directory besides its manifest. Keep the fixture invocation above and add `--packages i@1.0.0`; do not enable `--unknown`, `--onlyunknown`, or `--exclude`. The single-element array collapses to number `7`; no candidate triggers the earlier file-stage `indexOf`. Selection yields `error:null` and the complete restricted map:
 
 ```text
---failOn and --onlyAllow can not be used at the same time. Choose one or the other.
-Found license defined by the --failOn flag: "<licenses>". Exiting.
-Package "<item>" is licensed under "<licenses>" which is not permitted by the --onlyAllow flag. Exiting.
+i@1.0.0 {"licenses":7,"name":"i","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
 ```
 
-`<item>` is the selected key, `<licenses>` is JS string coercion of the whole license value, including comma-joining arrays. Literal quotes are not escaped by these templates. A prior warning, if applicable, precedes the failure line:
-
-```text
-Warning: As of v17 the --<flag> argument takes semicolons as delimeters instead of commas (some license names can contain commas)
-```
-
-`<flag>` is exactly `failOn` or `onlyAllow`; the spelling `delimeters` is intentional. Each line ends LF. Preflight conflict occurs before this warning. [SA-002]
+With additionally `--onlyAllow MIT`, policy calls the non-function `restricted[item].licenses.indexOf` and does not reach callback or report. Complete stdout: `""`; complete application-determined stderr line: `TypeError: restricted[item].licenses.indexOf is not a function\n`; exit `1` (modern V8 wording assumption; runtime stack and source excerpts excluded). With `--onlyAllow ' ; '` instead, the token list is empty, policy does not call `indexOf`, emits `""` on both streams, and passes the exact map above and `null` error to F-007. F-007 owns subsequent report bytes and normal exit. [SA-01] [SA-04] [SA-05]
 
 ### Algorithm Fidelity
 
-Execute this complete ordered table using JavaScript truthiness, strict equality, `String.prototype.indexOf`, `Array.prototype.indexOf`, `split`, `trim`, and interpolation coercion; no SPDX parser or correction dependency participates in policy matching. Tokenization precedes the resolver; enforcement follows F-007 selection. [SA-002]
+Ordered rules, **derived from code** [SA-04]:
 
-| Order | Condition | Action / fallback |
-|---|---|---|
-| 1 | CLI help or version | Exit via F-001, before policy checks. Otherwise continue. |
-| 2 | CLI `failOn` and `onlyAllow` both truthy | Emit conflict and exit 1; otherwise continue. |
-| 3 | Chosen truthy CLI policy text contains `,` | Emit its warning once; otherwise no warning. Continue either way. |
-| 4 | Direct `init` policy selection | Start both token arrays empty. If `onlyAllow` is truthy choose it and its array; independently, if `failOn` is truthy overwrite the choice with it and its array. CLI rejects collision at step 2. If neither is truthy, leave both arrays empty. |
-| 5 | Chosen policy | Before resolver call, split chosen value on `;`, trim each part, push nonempty strings into its array. Commas remain literal. A chosen truthy value without a callable `.split` throws TypeError before resolver. An empty resulting array activates no policy, without reverting to an overwritten choice. |
-| 6 | After selection, visit each selected record in order, nonempty `failOn` array | If any token is strictly equal to the entire `.licenses` value, emit failOn error and exit 1; otherwise visit next. An array is not strictly equal to a string token. |
-| 7 | After selection, visit each selected record in order, nonempty `onlyAllow` array | If any token occurs according to `.licenses.indexOf(token) !== -1`, visit next; otherwise emit onlyAllow error and exit 1. An empty token array skips this branch. |
-| 8 | No violation, including no records | Debug-log a truthy error and invoke callback with `(err || null, restricted)`. |
+| Order | Rule and worked input → expected |
+|---|---|
+| 1 | Start both token arrays empty. If onlyAllow truthy select it and its array; if failOn truthy select it and its array afterward, replacing the earlier selection. Both truthy: `onlyAllow:"ISC",failOn:"MIT"` → allow `[]`, fail `["MIT"]`; `failOn:""` leaves allow `["ISC"]`. |
+| 2 | For the selected truthy string split on `;`, JS trim each token and discard zero-length results; preserve order and duplicates. `" MIT ;; ISC ;MIT "` → `["MIT","ISC","MIT"]`; `" ; "` → `[]`. Commas are not separators: `"MIT,ISC"` → `["MIT,ISC"]`. |
+| 3 | After F-005 filtering and restriction, iterate `Object.keys(restricted)` in its existing enumeration order. Empty map → no violation. With fixture ISC, `@team/a` is visited before `dev`. |
+| 4 | If fail list length > 0, find the whole `licenses` value using JS array `indexOf` strict equality. Match → failOn stderr and exit 1 immediately; no match → next check. `"ISC"` against `["ISC"]` fails; license array `["ISC"]` against that same token list passes. |
+| 5 | If allow list length > 0, set `good=false`; for each token, call `licenses.indexOf(token)` without checking its type, set true when the result is not `-1`, and keep true once set. The call still runs for later tokens even after a match. No match after all tokens → onlyAllow stderr and exit 1. Scalar `"MIT OR ISC"` with `"MIT"` passes; array `["MIT OR ISC"]` with `"MIT"` fails; numeric `7` with `"MIT"` throws the TypeError above. Empty allow list skips the call and the check, not a deny-all: numeric `7` with `" ; "` passes. |
+| 6 | If neither branch terminates, deliver the existing callback error and unchanged restricted map. Example empty map with `Error("No packages found in this path..")` → same error and `{}`; normal nonempty map with no breach → `(null,map)`. |
 
-**Derived collision examples:** for a successful scan selecting `{"a@1":{"licenses":"MIT"}}`, direct `init` with `onlyAllow:"MIT",failOn:"MIT"` emits stderr `"Found license defined by the --failOn flag: \"MIT\". Exiting.\n"`, stdout `""`, exits 1 and never invokes the callback; CLI with both instead emits the conflict diagnostic and exits 1 before scanning. Direct `init` with `onlyAllow:"ISC",failOn:" ; "` emits stdout `""`, stderr `""`, invokes `(null,{"a@1":{"licenses":"MIT"}})` and does not exit; it does not fall back to the allow list. [SA-002]
-
-**Derived empty-list examples:** on the same scan, direct `init` with `onlyAllow:" ; "` emits stdout `""`, stderr `""`, invokes `(null,{"a@1":{"licenses":"MIT"}})` and does not exit. With `onlyAllow:"ISC"` it emits stdout `""`, stderr `"Package \"a@1\" is licensed under \"MIT\" which is not permitted by the --onlyAllow flag. Exiting.\n"`, exits 1 and does not invoke the callback. [SA-002]
-
-**Derived unchecked input error:** direct `init({start:"/scan",failOn:42}, callback)` throws a `TypeError` at `checker.split` synchronously, before resolver and callback. If uncaught in a controlled Node process, stdout is `""`, stderr contains the native TypeError diagnostic, and exit is 1; a representative modern-Node semantic line is `"TypeError: checker.split is not a function\n"`. Node version and exact native wording are not pinned; stack, source excerpts and runtime banner are excluded. [SA-002]
-
-### Complete Examples
-
-All examples are derived from code, not source execution. Unless otherwise stated use `/scan` realistic fixture from `specs/ANALYSIS.md` § Realistic fixture, `--start /scan --json --relativeLicensePath --customPath /scan/format.json`, color and debug off, no preload, and no output file. Selection without package filters contains 13 records in this exact order: `alpha`, `app`, `beta`, `deep`, `devtool`, `gamma`, `kappa`, `letter`, `local`, `mono`, `shared`, `spare`, `theta`, each suffixed `@1.0.0`. Installed undeclared shared and spare are included; missing ghost and unmet are not records. [SA-003]
-
-Streams below use JSON string notation: `\n` is exactly one LF, and `""` is empty.
-
-| Case and added options | stdout | stderr | Exit |
-|---|---|---|---|
-| Conflict: `--failOn MIT --onlyAllow ISC` | `""` | `"--failOn and --onlyAllow can not be used at the same time. Choose one or the other.\n"` | 1 |
-| Deny: `--failOn MIT` | `""` | `"Found license defined by the --failOn flag: \"MIT\". Exiting.\n"` | 1 |
-| Allow: `--onlyAllow MIT` | `""` | `"Package \"deep@1.0.0\" is licensed under \"BSD-3-Clause\" which is not permitted by the --onlyAllow flag. Exiting.\n"` | 1 |
-| Warning and failure: `--onlyAllow 'MIT,ISC'` | `""` | `"Warning: As of v17 the --onlyAllow argument takes semicolons as delimeters instead of commas (some license names can contain commas)\nPackage \"alpha@1.0.0\" is licensed under \"MIT OR ISC\" which is not permitted by the --onlyAllow flag. Exiting.\n"` | 1 |
-
-**Warning and pass:** add `--packages app@1.0.0 --failOn 'MIT,ISC'`; selected map contains only app, so the complete stdout is the following exact JSON text followed by **two** LF bytes (one after the closing brace and one empty line); stderr is exactly `"Warning: As of v17 the --failOn argument takes semicolons as delimeters instead of commas (some license names can contain commas)\n"`; exit `0`. [SA-003]
-
-```json
-{
-  "app@1.0.0": {
-    "licenses": "MIT",
-    "description": "Root application",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan"
-  }
-}
-```
-
-**Empty allow list, CLI:** using the same realistic fixture and `--packages app@1.0.0 --onlyAllow ' ; '`, stdout is exactly the JSON block above followed by two LF bytes, stderr is `""`, and exit is `0`. Replace the allow argument with `ISC`: stdout is `""`, stderr is `"Package \"app@1.0.0\" is licensed under \"MIT\" which is not permitted by the --onlyAllow flag. Exiting.\n"`, exit `1`. [SA-002] [SA-003]
-
-**Unmodified full-fixture pass:** `--failOn 'not-a-license'` passes all 13 records unchanged to the callback `(null, restricted)`; the complete ordered values and conditional fields are the 13 rows in `specs/ANALYSIS.md` § Output Field Contract, with `P` and `N` expanded as specified there. This is a callback value, not a separately rendered output format. [SA-003]
+No SPDX parser or correction dependency is invoked by policy; those operations belong to F-005. JS string/array `indexOf`, string trimming and concatenation behavior are required, not approximate license matching. [SA-01] [SA-04]
 
 ### Key Entities
 
-- **Policy list**: ordered nonempty trimmed semicolon-delimited strings, possibly zero elements. [SA-002]
-- **Selected record**: exact F-007 ordered key and record, including string or array `licenses`. [SA-002]
+- **Policy list**: ordered, trimmed nonempty string tokens; separate fail and allow arrays.
+- **Restricted record**: selected F-005 key and fields, including typed `licenses`.
+- **Policy decision**: pass with unchanged callback inputs, or first failure with diagnostic and exit 1.
 
 ## Source Test Cases
 
-`ROOT=path.join(__dirname,'../')`, `INIT=checker.init`; tests use the historic root graph, whose exact installed contents are not recovered. TC-004–TC-009 stub `process.exit` to record a value initialized to `0`; the source assertions below are not claims about exact stderr or first offender. FR-007 covers every row. [SA-004]
+`R` is the historical source project root, with the original installed fixture referenced by the test. TC-003–008 stub `process.exit` and observe the callback result; real `process.exit(1)` terminates immediately. All cases covered by FR-007. [SA-03] [SA-04]
 
 | ID | Source test name | Function or command under test | Exact input | Exact expected value |
 |---|---|---|---|---|
-| TC-001 | should exit 1 if it finds a single license type (MIT) license due to --failOn MIT | spawn node bin | cwd ROOT, `--failOn MIT`, stdio ignore | exit code `1` |
-| TC-002 | should exit 1 if it finds forbidden licenses license due to --failOn MIT;ISC | spawn node bin | cwd ROOT, `--failOn 'MIT;ISC'`, stdio ignore | exit code `1` |
-| TC-003 | should give warning about commas if --failOn MIT,ISC is provided | spawn node bin | cwd ROOT, `--failOn 'MIT,ISC'`, stdio pipe | stderr `.indexOf('--failOn argument takes semicolons as delimeters instead of commas') >= 0` is `true` |
-| TC-004 | should exit on given list of onlyAllow licenses / should exit on non MIT and ISC licensed modules from results | INIT | root, `onlyAllow:"MIT; ISC"`, stubbed exit | recorded exitCode `1` |
-| TC-005 | should exit on single onlyAllow license / should exit on non ISC licensed modules from results | INIT | root, `onlyAllow:"ISC"`, stubbed exit | recorded exitCode `1` |
-| TC-006 | should exit on complete list / should not exist if list is complete | INIT | root, `onlyAllow:COMPLETE` below, stubbed exit | recorded exitCode `0` |
-| TC-007 | should exit on given list of failOn licenses / should exit on Apache License, Version 2.0 licensed modules from results | INIT | root, `failOn:"Apache License, Version 2.0"`, stubbed exit | recorded exitCode `1` |
-| TC-008 | should exit on given list of failOn licenses / should exit on MIT and ISC licensed modules from results | INIT | root, `failOn:"MIT; ISC"`, stubbed exit | recorded exitCode `1` |
-| TC-009 | should exit on single failOn license / should exit on ISC licensed modules from results | INIT | root, `failOn:"ISC"`, stubbed exit | recorded exitCode `1` |
+| TC-001 | should exit 1 if it finds a single license type (MIT) license due to --failOn MIT | executable | cwd R, `--failOn MIT`, stdio ignored | exit `1` |
+| TC-002 | should exit 1 if it finds forbidden licenses license due to --failOn MIT;ISC | executable | cwd R, `--failOn 'MIT;ISC'`, stdio ignored | exit `1` |
+| TC-003 | should exit on non MIT and ISC licensed modules from results | `init` | start R, `onlyAllow:"MIT; ISC"` | stubbed `result.exitCode == 1` |
+| TC-004 | should exit on non ISC licensed modules from results | `init` | start R, `onlyAllow:"ISC"` | stubbed `result.exitCode == 1` |
+| TC-005 | should not exist if list is complete | `init` | start R, `onlyAllow` exact complete-list string below | stubbed `result.exitCode == 0` |
+| TC-006 | should exit on Apache License, Version 2.0 licensed modules from results | `init` | start R, `failOn:"Apache License, Version 2.0"` | stubbed `result.exitCode == 1` |
+| TC-007 | should exit on MIT and ISC licensed modules from results | `init` | start R, `failOn:"MIT; ISC"` | stubbed `result.exitCode == 1` |
+| TC-008 | should exit on ISC licensed modules from results | `init` | start R, `failOn:"ISC"` | stubbed `result.exitCode == 1` |
 
-`COMPLETE` is exactly this one line, excluding its displayed terminal newline:
+TC-005 exact string:
 
 ```text
 MIT;ISC;MIT;BSD-3-Clause;BSD;Apache-2.0;BSD-2-Clause;Apache*;BSD*;CC-BY-3.0;Unlicense;CC0-1.0;The MIT License;AFLv2.1,BSD;Public Domain;Custom: http://i.imgur.com/goJdO.png;WTFPL*;Apache License, Version 2.0;WTFPL;(MIT AND CC-BY-3.0);Custom: https://github.com/substack/node-browserify;BSD-3-Clause OR MIT;(WTFPL OR MIT)
@@ -159,23 +139,14 @@ MIT;ISC;MIT;BSD-3-Clause;BSD;Apache-2.0;BSD-2-Clause;Apache*;BSD*;CC-BY-3.0;Unli
 
 ## Success Criteria
 
-- **SC-001**: All nine recorded source assertion predicates are preserved under their stated inputs.
-- **SC-002**: All listed controlled scenarios reproduce their exact policy outcome, streams and exit, including both policy precedence branches and first-violation order.
-- **SC-003**: Passing policies preserve all 13 realistic fixture records and their exact fields when no selection filters are active.
+- **SC-001**: All eight source-test assertions hold with their stated historical inputs or assertion-preserving fixture equivalents.
+- **SC-002**: Both policy-violation examples and the non-indexable realistic fixture diagnostic match their stated stderr, stdout and status.
+- **SC-003**: Every acceptance scenario and ordered-rule example produces its stated decision and unchanged output on pass.
 
-## Assumptions
+## Assumptions and Open Questions
 
-- F-002 supplies parsed string values and F-007 supplies the selected map and error; no Node ABI compatibility is required. [SA-001] [SA-002]
-- Realistic fixture and its outcomes are static derivations, not source execution. Color and debugging are disabled in controlled CLI examples. [SA-003]
-- Historical root graph and runner details for TC-001–TC-009 are not fully recovered; preserve the exact source predicates without inventing their installed packages. [SA-004]
-
-## Open Questions / Analyzer Gate
-
-- Historical test graph is unavailable; exact first offenders and full stderr for those historic tests cannot be independently reconstructed. Controlled fixture examples above specify complete outcomes instead. [SA-004]
-
-## Evidence
-
-- **SA-001**: `specs/USE-CASES.md` F-008; `specs/flag-parsing/SPEC.md`; `specs/record-selection/SPEC.md`.
-- **SA-002**: CodeGraphContext-backed `specs/ANALYSIS.md` §§ Entry Points, Selection and policy, Diagnostics and Exit Codes, Output Field Contract.
-- **SA-003**: `specs/ANALYSIS.md` § Realistic fixture and controlled policy traces.
-- **SA-004**: `specs/ANALYSIS.md` § Source Test Inventory, executable and main integration tests.
+- The realistic fixture and field values are exactly [SA-05]; debug logging is disabled in stream examples. [SA-01]
+- Historical R's installed package bytes are not fully recovered; the source test assertions above do not establish an exact historical map. [SA-03]
+- All edge-case examples are derived from indexed code, not source execution. F-001's warning and conflict output is specified in its dependency spec. [SA-02] [SA-04]
+- Non-indexable diagnostic assumes the supported modern V8 error wording; runtime stack and source excerpts are excluded. [SA-01]
+- No open policy-rule questions remain for the supported string and array inputs.

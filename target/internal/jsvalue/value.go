@@ -4,89 +4,64 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 )
 
 type Kind uint8
 
-// Function is a JavaScript function identity used by diagnostic formatting.
-type Function struct{ Name string }
-
 const (
 	UndefinedKind Kind = iota
-	Null
-	Boolean
-	Number
-	String
+	NullKind
+	BooleanKind
+	NumberKind
+	StringKind
+	ArrayKind
 	ObjectKind
-	Array
+	FunctionKind
+	PathKind
+	ErrorKind
 )
 
 type Value struct {
-	Kind       Kind
-	Data       any
-	Properties *Object
+	Kind    Kind
+	Boolean bool
+	Number  float64
+	Text    string
+	Array   []Value
+	Object  *Object
+	Call    func() Value
 }
 
-func CompareUTF16(a, b string) int {
-	x, y := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
-	for i := 0; i < len(x) && i < len(y); i++ {
-		if x[i] < y[i] {
-			return -1
-		}
-		if x[i] > y[i] {
-			return 1
-		}
-	}
-	if len(x) < len(y) {
-		return -1
-	}
-	if len(x) > len(y) {
-		return 1
-	}
-	return 0
+func Function(name string) Value { return Value{Kind: FunctionKind, Text: name} }
+func PathObject() Value          { return Value{Kind: PathKind} }
+
+func Undefined() Value            { return Value{Kind: UndefinedKind} }
+func Null() Value                 { return Value{Kind: NullKind} }
+func Bool(v bool) Value           { return Value{Kind: BooleanKind, Boolean: v} }
+func Number(v float64) Value      { return Value{Kind: NumberKind, Number: v} }
+func String(v string) Value       { return Value{Kind: StringKind, Text: v} }
+func Array(v []Value) Value       { return Value{Kind: ArrayKind, Array: v} }
+func ObjectValue(v *Object) Value { return Value{Kind: ObjectKind, Object: v} }
+
+type Object struct {
+	entries   []entry
+	hidden    map[string]Value
+	prototype *Object
 }
-
-var Undefined = Value{Kind: UndefinedKind}
-
-func NewValue(x any) Value {
-	switch v := x.(type) {
-	case nil:
-		return Value{Kind: Null}
-	case Value:
-		return v
-	case bool:
-		return Value{Kind: Boolean, Data: v}
-	case string:
-		return Value{Kind: String, Data: v}
-	case int:
-		return Value{Kind: Number, Data: float64(v)}
-	case float64:
-		return Value{Kind: Number, Data: v}
-	case []any:
-		a := make([]Value, len(v))
-		for i, x := range v {
-			a[i] = NewValue(x)
-		}
-		return Value{Kind: Array, Data: a}
-	case []Value:
-		return Value{Kind: Array, Data: v}
-	default:
-		return Value{Kind: ObjectKind, Data: v}
-	}
+type entry struct {
+	key   string
+	value Value
 }
 
 func Truthy(v Value) bool {
 	switch v.Kind {
-	case UndefinedKind, Null:
+	case UndefinedKind, NullKind:
 		return false
-	case Boolean:
-		return v.Data.(bool)
-	case Number:
-		n := v.Data.(float64)
-		return n != 0 && !math.IsNaN(n)
-	case String:
-		return v.Data.(string) != ""
+	case BooleanKind:
+		return v.Boolean
+	case NumberKind:
+		return v.Number != 0 && !math.IsNaN(v.Number)
+	case StringKind:
+		return v.Text != ""
 	default:
 		return true
 	}
@@ -96,31 +71,36 @@ func ToString(v Value) string {
 	switch v.Kind {
 	case UndefinedKind:
 		return "undefined"
-	case Null:
+	case NullKind:
 		return "null"
-	case Boolean:
-		return strconv.FormatBool(v.Data.(bool))
-	case Number:
-		n := v.Data.(float64)
-		if math.IsInf(n, 1) {
+	case BooleanKind:
+		return strconv.FormatBool(v.Boolean)
+	case NumberKind:
+		if math.IsInf(v.Number, 1) {
 			return "Infinity"
 		}
-		if math.IsInf(n, -1) {
+		if math.IsInf(v.Number, -1) {
 			return "-Infinity"
 		}
-		return strconv.FormatFloat(n, 'f', -1, 64)
-	case String:
-		return v.Data.(string)
-	case Array:
-		a := v.Data.([]Value)
-		parts := make([]string, len(a))
-		for i, item := range a {
-			if item.Kind != Null && item.Kind != UndefinedKind {
-				parts[i] = ToString(item)
+		if math.IsNaN(v.Number) {
+			return "NaN"
+		}
+		if v.Number == 0 {
+			return "0"
+		}
+		return strconv.FormatFloat(v.Number, 'f', -1, 64)
+	case StringKind:
+		return v.Text
+	case ArrayKind:
+		parts := make([]string, len(v.Array))
+		for i, x := range v.Array {
+			if x.Kind != NullKind && x.Kind != UndefinedKind {
+				parts[i] = ToString(x)
 			}
 		}
 		return strings.Join(parts, ",")
-	default:
+	case ObjectKind:
 		return "[object Object]"
 	}
+	return "undefined"
 }

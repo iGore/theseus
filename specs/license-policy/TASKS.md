@@ -1,180 +1,125 @@
-# Implementation Tasks: License Policy and Early Failure (F-008)
+# Implementation Tasks: Enforce license policy
 
-**Date**: 2026-12-27 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
-**Scope**: Full. One task list covers all three stories.
+**Date**: 2026-12-28 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
+**Scope**: Full F-006; successful report serialization remains F-007.
 
 ## Task Summary
 
 | Metric | Count |
 |---|---:|
-| Total tasks | 25 |
+| Total tasks | 14 |
 | Phase 1 (Setup) | 0 |
 | Phase 2 (Foundation) | 0 |
-| Story phases | 15 |
-| Validation | 1 |
-| Polish / cross-cutting | 9 |
-| Parallel opportunities | 7 |
-| MVP scope (P1 stories) | 10 |
+| Story phases | 7 |
+| Validation | 5 |
+| Polish / cross-cutting | 0 |
+| Final wiring and executable validation | 2 |
+| Parallel opportunities | 2 |
+| MVP scope (P1 stories) | 3 |
 
-## Task Format Rules
-
-Each task is test-first: implement the named function only after its named test. `Depends` identifies earlier tasks and existing predecessor interfaces; `Test` states concrete inputs and expected results. Story labels apply only within story phases. The final cross-cutting tasks wire and exercise the real executable.
-
-## Carryover and unresolved items
-
-- **NEEDS CLARIFICATION — T008, T009, T015, T025:** Historical installed graph and runner for TC-001–TC-009 are unavailable. Preserve their stated assertions using explicitly synthetic records; do not claim historical replay, infer historical offenders, or equate stubbed `process.exit` with termination. SPEC § Open Questions; PLAN WP5–WP6.
-- Carry forward F-005 malformed `/scan` root full-output qualification; F-006 extraction table mislabeled post-selection; F-007 residual SPDX fallback coverage, integer-key and both-flags regression coverage, and OS callback-error producer limitation (see `specs/ARCHITECTURE.md` §6 and `specs/record-selection/BUILD.md` § Residual Risks). Do not infer missing behavior or introduce early normalization.
+Every numbered task is test-first; its `Test:` names the test file and concrete inputs and expectations. Story labels refer to the specification. Dependencies on existing prior-use-case code are identified in the relevant `Depends:` notes.
 
 ## Phase 1 — Setup
 
-No shared setup is assigned to F-008.
+None: F-001 owns the existing module and command scaffolding.
 
 ## Phase 2 — Foundation
 
-No shared foundation is assigned to F-008; reuse existing `jsvalue`, `diag`, `records` and `selection` packages.
+None: shared packages are owned by earlier use cases.
 
 ## Phase 3 — Story: Reject forbidden licenses (Priority: P1)
 
-- [x] T001 [US1] Implement `SplitPolicyTokens(value jsvalue.Value) ([]string, error)` in `target/internal/policy/tokens.go`.
-  Depends: existing `target/internal/jsvalue/value.go` and F-007 ECMAScript whitespace behavior in `target/internal/selection/exclude.go`.
-  Test: `target/internal/policy/tokens_test.go`: TC-002 and TC-008 inputs `"MIT; ISC"` → `["MIT","ISC"]`; `" ; MIT ; ; ISC "` → `["MIT","ISC"]`; `"MIT,ISC"` → `["MIT,ISC"]`; `" ; "` → `[]`; `42` → categorized TypeError with operation `checker.split` and message `checker.split is not a function`; U+FEFF around `MIT` is trimmed and U+0085 retained.
-  Acceptance: PLAN WP1; SPEC FR-003 and algorithm steps 4–5.
-
-- [x] T002 [US1] Implement `DenyMatches(licenses jsvalue.Value, token string) bool` in `target/internal/policy/match.go`.
-  Depends: existing `target/internal/jsvalue/value.go`.
-  Test: `target/internal/policy/match_test.go`: TC-007 input `"Apache License, Version 2.0"`, identical token → `true`; TC-009 `"ISC"`, `"ISC"` → `true`; `"MIT OR ISC"`, `"MIT"` → `false`; `["MIT"]`, `"MIT"` → `false`.
-  Acceptance: PLAN WP1; SPEC FR-004.
-
-- [x] T003 [US1] Implement `DenyDiagnostic(licenses jsvalue.Value) string` in `target/internal/policy/diagnostic.go`.
-  Depends: existing `jsvalue.ToString`.
-  Test: `target/internal/policy/diagnostic_test.go`: `"MIT"` → `"Found license defined by the --failOn flag: \"MIT\". Exiting.\n"`; `["MIT","ISC"]` → `"Found license defined by the --failOn flag: \"MIT,ISC\". Exiting.\n"`; `"a\"b"` → `"Found license defined by the --failOn flag: \"a\"b\". Exiting.\n"`.
-  Acceptance: PLAN WP2; SPEC Output Contract.
-
-- [x] T004 [US1] Implement `Prepare(onlyAllow, failOn jsvalue.Value) (Prepared, error)` and its `Prepared` value type in `target/internal/policy/prepare.go`.
-  Depends: T001; existing `jsvalue.Truthy`.
-  Test: `target/internal/policy/prepare_test.go`: TC-002 `failOn="MIT;ISC"` → deny `["MIT","ISC"]`, allow `[]`; TC-004 `onlyAllow="MIT; ISC"` → allow `["MIT","ISC"]`; both `onlyAllow="ISC", failOn=" ; "` → both `[]`; `onlyAllow="MIT", failOn="MIT"` → deny `["MIT"]`, allow `[]`; `failOn=42` → TypeError `checker.split is not a function`.
-  Acceptance: PLAN WP4; SPEC FR-003, FR-007.
-
-- [x] T005 [US1] Implement `AllowDiagnostic(id string, licenses jsvalue.Value) string` in `target/internal/policy/diagnostic.go`.
-  Depends: existing `jsvalue.ToString`.
-  Test: `target/internal/policy/diagnostic_test.go`: `id="a@1", licenses=["MIT","ISC"]` → `"Package \"a@1\" is licensed under \"MIT,ISC\" which is not permitted by the --onlyAllow flag. Exiting.\n"`; `id="a@1", licenses="MIT OR ISC"` → `"Package \"a@1\" is licensed under \"MIT OR ISC\" which is not permitted by the --onlyAllow flag. Exiting.\n"`.
-  Acceptance: PLAN WP2; SPEC FR-005 and Output Contract.
-
-- [x] T006 [US1] Implement `AllowMatches(licenses jsvalue.Value, token string) (bool, error)` in `target/internal/policy/match.go`.
-  Depends: existing `target/internal/jsvalue/value.go`.
-  Test: `target/internal/policy/match_test.go`: `"MIT OR ISC","IT"` → `(true,nil)`; `["MIT","ISC"],"IT"` → `(false,nil)`; `["MIT","ISC"],"MIT"` → `(true,nil)`; `"MIT OR ISC","BSD"` → `(false,nil)`; `null,"MIT"` → categorized TypeError for indexOf.
-  Acceptance: PLAN WP1; SPEC FR-005; no SPDX satisfaction.
-
-- [x] T007 [US1] Implement `LicenseValue(record records.Record) jsvalue.Value` in `target/internal/policy/record.go` to retrieve the existing `licenses` field without altering field order or value identity.
-  Depends: existing `records.Record`, `jsvalue.NewValue`.
-  Test: `target/internal/policy/record_test.go`: fields `[{licenses:"MIT"},{path:"/scan"}]` → string `"MIT"`; fields `[{licenses:["MIT","ISC"]}]` → array `["MIT","ISC"]`; missing licenses → `undefined`.
-  Acceptance: PLAN WP5; SPEC FR-004–006.
-
-- [x] T008 [US1] Implement `FirstAllowFailure(table *records.Table, tokens []string) (*Rejection, error)` and its intentional-rejection value type in `target/internal/policy/allow.go`.
-  Depends: T005, T006, T007.
-  Test: `target/internal/policy/allow_test.go`: TC-004 synthetic `a@1="MIT", b@1="BSD"` with `["MIT","ISC"]` → reject `b@1`; TC-005 synthetic `a@1="MIT"` with `["ISC"]` → reject `a@1`; TC-006 synthetic `a@1="MIT", b@1="ISC"` with SPEC COMPLETE tokens → no rejection, recorded stub exit remains `0`; `a@1=["MIT","ISC"]` and `["IT"]` → exact T005 array diagnostic; empty tokens → no rejection.
-  Acceptance: PLAN WP5; SPEC FR-005, FR-007; synthetic TC checks do not assert historical offender or terminate a stubbed exit.
-
-- [x] T009 [US1] Implement `Enforce(selected selection.Outcome, prepared Prepared) (selection.Outcome, *Rejection, error)` in `target/internal/policy/enforce.go`.
-  Depends: T002, T003, T004, T007, T008; existing `records.Table`, `selection.Outcome`.
-  Test: `target/internal/policy/enforce_test.go`: synthetic TC-001/002/007–009 records with `MIT`, `ISC`, `Apache License, Version 2.0` and corresponding SPEC strings → rejection status `1`; ordered `a@1=["MIT","ISC"], b@1="MIT"` with deny `MIT` → first rejection `"Found license defined by the --failOn flag: \"MIT\". Exiting.\n"`; empty table → unchanged outcome and no rejection; no callback or output is produced by this function.
-  Acceptance: PLAN WP5; SPEC FR-004, FR-007; no domain `os.Exit`.
-
-- [x] T010 [US1] Implement `CompletePolicy(out selection.Outcome, debug func(error), callback func(error, *records.Table))` in `target/internal/policy/complete.go`.
-  Depends: T009; existing `selection.Outcome`.
-  Test: `target/internal/policy/complete_test.go`: outcome `(nil,{a@1:{licenses:"MIT"}})` → callback exactly once `(nil,same table)`, debug calls `0`; outcome `(error("broken"), same table)` → debug `broken` then callback with same error and table; rejection is not passed to completion.
-  Acceptance: PLAN WP5; SPEC FR-006 and algorithm step 8.
-
-## Phase 4 — Story: Permit specified licenses (Priority: P2)
-
-- [x] T011 [US2] Implement `TestAllowControlledExamples` in `target/internal/policy/allow_test.go` to verify the existing allow enforcement boundary.
-  Depends: T009, T008.
-  Test: `a@1="MIT OR ISC"` with `IT` → pass unchanged; same record with `BSD` → `Package "a@1" is licensed under "MIT OR ISC" which is not permitted by the --onlyAllow flag. Exiting.\n`; `a@1="MIT"` with `ISC` → `Package "a@1" is licensed under "MIT" which is not permitted by the --onlyAllow flag. Exiting.\n`; empty selection → pass unchanged.
-  Acceptance: PLAN WP5; SPEC US2 and FR-005.
-
-## Phase 5 — Story: Validate policy invocation (Priority: P3)
-
-- [x] T012 [US3] Implement `ConflictDiagnostic() string` in `target/internal/policy/diagnostic.go`.
+- [x] T001 [US1] Implement `SplitTokens(raw string) []string` in `target/internal/policy/tokens.go`, including its private JS-trim helper, preserving semicolon order and duplicates.
   Depends: none.
-  Test: `target/internal/policy/diagnostic_test.go`: `ConflictDiagnostic()` → `"--failOn and --onlyAllow can not be used at the same time. Choose one or the other.\n"`.
-  Acceptance: PLAN WP2; SPEC FR-001 and Output Contract.
+  Test: `target/internal/policy/tokens_test.go`: TC-002 token input `"MIT;ISC"` → `["MIT","ISC"]`; `" MIT ;; ISC ;MIT "` → `["MIT","ISC","MIT"]`; `" ; "` → `[]`; `"MIT,ISC"` → `["MIT,ISC"]`; `"\uFEFFMIT\uFEFF;\u0085ISC\u0085"` → `["MIT","\u0085ISC\u0085"]`.
+  Acceptance: PLAN WP01; SPEC FR-001 and algorithm rule 2; JS whitespace, not Go's Unicode whitespace.
 
-- [x] T013 [US3] Implement `CommaWarning(flag string) string` in `target/internal/policy/diagnostic.go`.
+- [x] T002 [US1] Implement `Prepare(failOn, onlyAllow string) Lists` and the `Lists` type in `target/internal/policy/policy.go`, selecting only the final truthy option.
+  Depends: T001; existing F-001 option values in `target/internal/cli/defaults.go`.
+  Test: `target/internal/policy/policy_test.go`: TC-002 input `("MIT;ISC","")` → fail `["MIT","ISC"]`, allow `[]`; `("MIT","ISC")` → fail `["MIT"]`, allow `[]`; `("","ISC")` → fail `[]`, allow `["ISC"]`; `(""," ; ")` → both empty.
+  Acceptance: PLAN WP03; SPEC FR-001, FR-008, algorithm rules 1–2.
+
+- [x] T003 [US1] Implement `CheckRecord(key string, licenses jsvalue.Value) (string, error)` as a method on `Lists` in `target/internal/policy/check.go`, returning an empty diagnostic for pass and a separate fatal error.
+  Depends: T002; existing `jsvalue.IndexOf` and `jsvalue.ToString` in `target/internal/jsvalue/indexof.go` and `target/internal/jsvalue/value.go`.
+  Test: `target/internal/policy/check_test.go`: TC-008 fail `["ISC"]`, key `"x@1"`, scalar `"ISC"` → `Found license defined by the --failOn flag: "ISC". Exiting.` and nil error; license `["ISC"]` → `""`, nil; license `"isc"` → `""`, nil; colored `"\u001b[1m\u001b[31mUNLICENSED\u001b[39m\u001b[22m"` with fail `["UNLICENSED"]` → `""`, nil. Compare whole license values by JS strict equality against string tokens, not element membership.
+  Acceptance: PLAN WP02/WP04; SPEC FR-002, FR-006 and US1 scenarios 1–3.
+
+## Phase 4 — Story: Permit listed licenses (Priority: P2)
+
+- [x] T004 [US2] Extend `Lists.CheckRecord(key string, licenses jsvalue.Value) (string, error)` in `target/internal/policy/check.go` with the allow-token loop and JS diagnostic interpolation.
+  Depends: T003; existing `jsvalue.IndexOf` and `jsvalue.ToString` in `target/internal/jsvalue/`.
+  Test: `target/internal/policy/check_test.go`: TC-003 equivalent allow `["MIT","ISC"]`, license `"BSD"` → `Package "x@1" is licensed under "BSD" which is not permitted by the --onlyAllow flag. Exiting.`; allow `["MIT"]`, `"MIT OR ISC"` → pass; `["MIT OR ISC","BSD"]` → refusal; allow `["ISC","MIT"]`, `["BSD-3-Clause","MIT"]` → pass; allow `["ISC"]`, same array → `Package "b@1.0.0" is licensed under "BSD-3-Clause,MIT" which is not permitted by the --onlyAllow flag. Exiting.` Evaluate every token even after an earlier match.
+  Acceptance: PLAN WP02/WP04; SPEC FR-003/006 and US2 scenarios 1–3.
+
+- [x] T005 [US2] Implement `Check(set *records.Set) (string, error)` as a method on `Lists` in `target/internal/policy/check.go`, walking `set.Keys()` without sorting or mutation and stopping at the first refusal or fatal.
+  Depends: T004; existing `records.Set` in `target/internal/records/set.go` and `selection.Result` in `target/internal/selection/select.go`.
+  Test: `target/internal/policy/check_test.go`: TC-004 equivalent ordered `a:ISC,b:MIT`, allow `ISC` → b refusal; TC-006 equivalent `x:"Apache License, Version 2.0"` with that fail token → fail diagnostic naming that license; TC-007 equivalent `a:MIT,b:ISC` with fail `MIT; ISC` → MIT diagnostic; empty set with allow `ISC` → `""`, nil; retain exact set and record pointers.
+  Acceptance: PLAN WP05; SPEC FR-004/005/007 and algorithm rules 3–6.
+
+## Phase 5 — Story: Handle policy edge cases (Priority: P3)
+
+- [x] T006 [US3] Verify and, if necessary, implement `func (*IndexOfError) Error() string` and its `IndexOfError` type in `target/internal/policy/check.go`.
   Depends: none.
-  Test: `target/internal/policy/diagnostic_test.go`: TC-003 `"failOn"` → `"Warning: As of v17 the --failOn argument takes semicolons as delimeters instead of commas (some license names can contain commas)\n"`; `"onlyAllow"` → same text with `--onlyAllow`.
-  Acceptance: PLAN WP2; SPEC FR-002.
+  Test: `target/internal/policy/check_test.go`: `(&IndexOfError{}).Error()` → `"TypeError: restricted[item].licenses.indexOf is not a function"`.
+  Acceptance: PLAN WP02/WP04; SPEC FR-003 and numeric-license diagnostic. Existing implementation is present; add its direct test rather than recreate it.
 
-- [x] T014 [US3] Implement `New(console *diag.Console) *Policy` and its `Policy` type in `target/internal/policy/policy.go`.
-  Depends: existing `diag.NewConsole`.
-  Test: `target/internal/policy/policy_test.go`: construct with captured stdout/stderr → both `""`, non-nil policy retaining supplied console.
-  Acceptance: PLAN WP3; architecture § Composition Root, side-effect-free construction.
-
-- [x] T015 [US3] Implement `(p *Policy) Preflight(failOn, onlyAllow jsvalue.Value) *Rejection` in `target/internal/policy/preflight.go`.
-  Depends: T012, T013, T014; existing `jsvalue.Truthy` and diagnostic console.
-  Test: `target/internal/policy/preflight_test.go`: TC-003 `failOn="MIT,ISC", onlyAllow=""` → no rejection and exact T013 warning; `failOn="MIT", onlyAllow="ISC"` → rejection status `1`, exact T012 stderr, no warning; `failOn="", onlyAllow="MIT"` → no rejection and stderr `""`; `onlyAllow="MIT,ISC"` → onlyAllow warning once.
-  Acceptance: PLAN WP3; SPEC FR-001–002, FR-007.
+- [x] T007 [US3] Verify and, if necessary, extend `Lists.CheckRecord(key string, licenses jsvalue.Value) (string, error)` in `target/internal/policy/check.go` to translate invalid allow-list `indexOf` receivers into the policy-specific typed fatal error, without panic.
+  Depends: T005, T006; existing `jsvalue.IndexOf` in `target/internal/jsvalue/indexof.go`.
+  Test: `target/internal/policy/check_test.go`: allow `["MIT"]`, numeric `7` → empty refusal and `errors.As` identifies `*IndexOfError`, whose error is `TypeError: restricted[item].licenses.indexOf is not a function`; allow `[]`, numeric `7` → `""`, nil; colored scalar `"\u001b[1m\u001b[31mUNLICENSED\u001b[39m\u001b[22m"` with allow `["UNLICENSED"]` → `""`, nil.
+  Acceptance: PLAN WP02/WP04; SPEC FR-003/006, US3 scenarios 1, 2 and 4.
 
 ## Phase 6 — Validation
 
-- [x] T016 Implement `TestPolicyRealisticSelection` in `target/cmd/license-checker/fixture_f008_test.go`, reusing the existing real-file F-007 fixture construction in `target/cmd/license-checker/fixture_f007_test.go`.
-  Depends: T001–T015; existing F-007 scan/selection fixture and `target/cmd/license-checker/normal.go`.
-  Test: realistic 13-record selected table + deny `MIT` → alpha `MIT OR ISC` passes, app rejects with exact SPEC deny line; allow `MIT` → deep rejects with exact SPEC allow line; filtered app + deny `MIT,ISC` → unchanged app table; deny `not-a-license` → all 13 full records unchanged; callback error `broken` on success → debug before callback with same error; fatal selection error → no enforcement or callback. Run `cd target && go test ./...` → exit `0`.
-  Acceptance: PLAN WP5–WP6 and SPEC SC-002–003. No source installation, execution, or generated source golden.
+- [x] T008 Add `TestPolicySourceAssertions(t *testing.T)` in `target/internal/policy/source_cases_test.go` exercising `Lists.Check` against explicitly named assertion-preserving synthetic equivalents, not historical fixture R.
+  Depends: T007; existing `records.NewSet`, `Set`, `Get` and `Keys` in `target/internal/records/set.go`.
+  Test: `target/internal/policy/source_cases_test.go`: TC-003 `MIT; ISC` with one `"BSD"` record → refusal/status 1; TC-004 `ISC` with `"MIT"` → 1; TC-005 SPEC complete-list string with records `"MIT"`, `"ISC"`, `"Apache License, Version 2.0"` → pass/status 0; TC-006 that Apache token with matching record → 1; TC-007 `MIT; ISC` with `"MIT"` → 1; TC-008 `ISC` with `"ISC"` → 1. For pass, retain identical set and pending-error pointers at the caller; for failure, no callback. Run `go test ./...`, `go test -race ./...`, and `go build ./cmd/license-checker` from `target/` after integration.
+  Acceptance: PLAN validation gates and WP05; SPEC TC-003–008, SC-001/003; the synthetic equivalents preserve assertions only and never emulate continued production execution after exit.
+
+- [x] T009 Verify the `commandStages` type in `target/cmd/license-checker/main.go` provides typed `layout`, `prepare`, `resolve`, `afterSelect`, `logError`, and `callback` injection fields; reuse the existing type.
+  Depends: T008; existing F-002 layout, F-004 resolver, F-005 selection and F-006 policy types.
+  Test: `target/cmd/license-checker/main_test.go`: construct `commandStages{prepare: func(fail, allow string) policy.Lists { return policy.Prepare(fail, allow) }}`, call its `prepare("ISC","")` → fail `["ISC"]`, allow `[]`; zero-value fields → nil.
+  Acceptance: PLAN WP06; architecture composition and testable stage boundaries. This task covers the type only, not a second function.
+
+- [x] T010 Verify `runWithStages(inv cli.Invocation, stdout, stderr io.Writer, newCollector func() evidence.Collector, stages commandStages) cli.Result` in `target/cmd/license-checker/main.go` supplies the injected seam and executes actual policy before delivery; reuse its existing implementation.
+  Depends: T009; existing `policy.Prepare`, `Lists.Check`, `selection.Selector.Select` and `selection.Deliver`.
+  Test: `target/cmd/license-checker/main_test.go`: `--help` with zero-value stages → status 0, stdout `""`, stderr `cli.HelpText()`, collector calls 0; realistic fixture with `--no-color --failOn ISC` and zero-value stages → status 1, stdout `""`, stderr `Found license defined by the --failOn flag: "ISC". Exiting.\n`.
+  Acceptance: PLAN WP06; SPEC FR-004/005/008; use real stage defaults when hooks are nil.
+
+- [x] T011 Add `TestRunPolicyPendingSuppression(t *testing.T)` in `target/cmd/license-checker/main_test.go` using the command's injected post-selection seam to observe the real policy-before-delivery path.
+  Depends: T010; existing `selection.Result`, `selection.Deliver` and `policy.Lists.Check`.
+  Test: `target/cmd/license-checker/main_test.go`: inject selected set containing `x@1` license `"ISC"` and pending sentinel error `"pending"`, fail list `["ISC"]` → status 1, stdout `""`, stderr `Found license defined by the --failOn flag: "ISC". Exiting.\n`, log calls 0, callback calls 0; with fail list `["MIT"]` → status 0, stdout `""`, stderr `""`, log calls 1 with the identical sentinel and callback calls 1 with the identical sentinel and set. Also inject numeric `7` with allow `["MIT"]` → status 1, stderr `TypeError: restricted[item].licenses.indexOf is not a function\n`, log and callback calls 0.
+  Acceptance: PLAN WP06 and validation gates; SPEC FR-004/005 and edge-case pending error precedence. Test the actual command path, not a separately recreated policy branch.
+
+- [x] T012 Add `TestRunPolicyPreparationOrder(t *testing.T)` in `target/cmd/license-checker/main_test.go` with instrumented layout, preparation and resolver boundaries on the command execution path.
+  Depends: T010; existing `policy.Prepare`.
+  Test: `target/cmd/license-checker/main_test.go`: normal invocation with `failOn:"ISC"` → exact event sequence `["layout","prepare:ISC:","resolve"]`, preparation count 1, resolver count 1; `--help` → event sequence `[]`, preparation count 0, resolver count 0, exit 0. Production defaults must invoke the real layout loader, `policy.Prepare`, and resolver; no test-only CLI flags.
+  Acceptance: PLAN WP06 and validation gates; SPEC FR-001 and architecture composition steps 1–5. Observe execution order dynamically, not by inspecting source text.
 
 ## Phase 7 — Polish & Cross-Cutting
 
-- [x] T017 Implement `preflightPolicy(options *jsvalue.Object, console *diag.Console) *policy.Rejection` in `target/cmd/license-checker/main.go`.
-  Depends: T015.
-  Test: `target/cmd/license-checker/main_test.go`: failOn `MIT`, onlyAllow `ISC` → status `1`, exact T012 diagnostic on stderr, stdout `""`; failOn `MIT,ISC`, onlyAllow `""` → no rejection, exact T013 warning.
-  Acceptance: PLAN WP6; SPEC FR-001–002.
+None.
 
-- [x] T018 Implement `preparePolicy(options *jsvalue.Object) (policy.Prepared, error)` in `target/cmd/license-checker/main.go`.
-  Depends: T004.
-  Test: `target/cmd/license-checker/main_test.go`: onlyAllow `ISC`, failOn ` ; ` → both lists empty, no error; failOn `42` → TypeError `checker.split is not a function`.
-  Acceptance: PLAN WP6; SPEC FR-003.
+## Phase 8 — Executable wiring and validation
 
-- [x] T019 Implement `enforcePolicy(selected selection.Outcome, prepared policy.Prepared) (selection.Outcome, *policy.Rejection, error)` in `target/cmd/license-checker/main.go`.
-  Depends: T009.
-  Test: `target/cmd/license-checker/main_test.go`: selected `a@1` with `MIT` and deny `MIT` → status `1` and exact T003 diagnostic; deny `ISC` → same selected table, no rejection.
-  Acceptance: PLAN WP6; SPEC FR-004–006.
+- [x] T013 Verify `runWithCollector(inv cli.Invocation, stdout, stderr io.Writer, newCollector func() evidence.Collector) cli.Result` in `target/cmd/license-checker/main.go` wires the executable path to `runWithStages` with zero-value production stages.
+  Depends: T011, T012; existing `run` and process entry point in `target/cmd/license-checker/main.go`.
+  Test: `target/cmd/license-checker/main_test.go`: realistic fixture with `--no-color --failOn ISC` → stdout `""`, stderr `Found license defined by the --failOn flag: "ISC". Exiting.\n`, status 1; same fixture with `--failOn NOT-IN-FIXTURE` → stdout `""`, stderr `""`, status 0, 12 selected records and nil pending error. No report or sink is fabricated.
+  Acceptance: PLAN WP06; SPEC FR-004/005/008; architecture composition steps 3–8. Existing wrapper is present; preserve earlier warning/debug writes.
 
-- [x] T020 Update `NewNamespaces(env Env, console *Console) *Namespaces` in `target/internal/diag/namespaces.go` to enable `license-checker:error` independently from `license-checker:log` while retaining existing log behavior and skip precedence; split `DEBUG` using JavaScript whitespace and commas, including form feed.
-  Depends: existing `target/internal/diag/namespaces.go`.
-  Test: `target/internal/diag/namespaces_test.go`: `DEBUG=license-checker:error` → error enabled, log disabled; `DEBUG=license-checker:log` → log enabled, error disabled; `DEBUG=license-checker:*,-license-checker:error` → log enabled, error disabled; `DEBUG=unused\flicense-checker:error` → error enabled, log disabled.
-  Acceptance: PLAN WP5–WP6; SPEC FR-006; `specs/ANALYSIS.md` debug 3.2.7 contract.
-
-- [ ] T021 Update `(n *Namespaces) Error(err error)` in `target/internal/diag/namespaces.go` for the callback-error namespace and stderr sink; port reachable debug 3.2.7 formatting including error class heading, inspected environment options, color and elapsed suffix.
-  Blocked: Existing `TestNamespaceError` requires the old unheaded output, while this task requires `Error: broken`; SPEC.md FR-006 does not state the new exact diagnostic, and existing expected values may only be changed when SPEC.md states the new value.
-  Depends: T020; existing `diag.Console`.
-  Test: `target/internal/diag/namespaces_test.go`: `DEBUG=license-checker:error`, `DEBUG_HIDE_DATE=1`, `DEBUG_COLORS=0`, error `broken` → stderr `"license-checker:error Error: broken\n"`, stdout `""`; `DEBUG=license-checker:log` with same error → stderr `""`, stdout `""`; `DEBUG_HIDE_DATE=off`, `DEBUG_COLORS=0` and injected UTC clock `2026-01-02T03:04:05.000Z` → stderr `"2026-01-02T03:04:05.000Z license-checker:error Error: broken\n"`; `DEBUG_COLORS=1`, first call and injected zero elapsed → stderr `"  \u001b[34;1mlicense-checker:error \u001b[0mError: broken \u001b[34m+0ms\u001b[0m\n"`, stdout `""`. Preserve multiline prefix handling and debug's elapsed formatting.
-  Acceptance: PLAN WP5; SPEC FR-006; architecture § Composition Root step 7 and debug 3.2.7 dependency decision. Source-runtime stack frames remain excluded.
-
-- [ ] T022 Update `runNormalWithStages(options *jsvalue.Object, stdout, stderr io.Writer, factory func() licenseStages) int` in `target/cmd/license-checker/normal.go` to use the `license-checker:error` debug method for callback errors, not `logger.Log`.
-  Blocked: The existing `TestF008CallbackErrorDebug` requires the old unheaded diagnostic, whereas this task requires the new heading; SPEC.md FR-006 does not state the new exact diagnostic.
-  Depends: T010, T018, T019, T021; existing `scanInstalled` and delivery.
-  Test: `target/cmd/license-checker/normal_test.go`: inject callback error `broken` with one valid selected `MIT` record and `DEBUG=license-checker:error`, `DEBUG_HIDE_DATE=1`, `DEBUG_COLORS=0` → stderr begins `"license-checker:error Error: broken\nFound error\nError: broken\n"`, no debug text on stdout, callback and report still run; `DEBUG=license-checker:log` → no `license-checker:log Error: broken` on stdout or stderr. Fatal or policy rejection → no callback-error debug.
-  Acceptance: PLAN WP5–WP6; SPEC FR-006; preserve separate fatal and rejection lanes.
-
-- [x] T023 Update `runWithStages(args []string, stdout, stderr io.Writer, factory func() licenseStages) int` in `target/cmd/license-checker/main.go` to call preflight after help/version.
-  Depends: T017; existing parser and `earlyExit`.
-  Test: `target/cmd/license-checker/main_test.go`: `--failOn MIT --onlyAllow ISC` → stdout `""`, exact T012 stderr, exit `1`, zero resolver calls; `--help --failOn MIT --onlyAllow ISC` → stdout `""`, stderr `helpText`, exit `0`, no policy diagnostic.
-  Acceptance: PLAN WP6; SPEC FR-001 and US3 scenario 4.
-
-- [ ] T024 Update `TestF008EmptyDirectoryExecutable` in `target/cmd/license-checker/fixture_f008_test.go` using a built executable and a real empty temporary directory.
-  Blocked: Its existing exact stderr expectation lacks the required `Error:` heading; SPEC.md FR-006 does not state the replacement exact diagnostic, so that expectation cannot be changed under the test-preservation rule.
-  Depends: T022, T023; existing JSON renderer and stdout delivery.
-  Test: `--start <empty-dir> --json --failOn MIT` with `DEBUG=""`, color off → stdout `"{}\n\n"`, stderr `"Found error\nError: No packages found in this path..\n"`, exit `0`; with `DEBUG=license-checker:error`, `DEBUG_HIDE_DATE=1`, `DEBUG_COLORS=0` → stdout `"{}\n\n"`, stderr `"license-checker:error Error: No packages found in this path..\nFound error\nError: No packages found in this path..\n"`, exit `0`. With `DEBUG=unused\flicense-checker:error` and same remaining settings → exactly the same output. With `DEBUG_HIDE_DATE=off`, `DEBUG_COLORS=0` → stderr matches `^` + ISO UTC millisecond timestamp + ` license-checker:error Error: No packages found in this path..\nFound error\nError: No packages found in this path..\n` + `$`, stdout `"{}\n\n"`, exit `0`; timestamp is bounded by test start/end. With `DEBUG_COLORS=1` → stderr starts `"  \u001b[34;1mlicense-checker:error \u001b[0mError: No packages found in this path.. \u001b[34m+"`, followed by the debug 3.2.7 humanized nonnegative elapsed duration, `"\u001b[0m\nFound error\nError: No packages found in this path..\n"`; stdout `"{}\n\n"`, exit `0`. Match elapsed using its allowed format rather than assuming runtime duration. Use controlled env, disable nopt debug, capture streams separately.
-  Acceptance: SPEC FR-006 and edge case for empty selection; `specs/record-selection/SPEC.md` empty-root callback behavior; architecture error namespace and executable boundary.
-
-- [x] T025 Complete `TestF008ExecutableExamples` in `target/cmd/license-checker/fixture_f008_test.go`: build `./cmd/license-checker`, create the SPEC realistic fixture as actual temporary input files, and execute the built binary.
-  Depends: T022–T024; existing `target/internal/report/json.go` and `target/internal/delivery/stdout.go`.
-  Test: all use SPEC § Complete Examples with `/scan` replaced by the temporary absolute fixture path in both inputs and expected path field: conflict → stdout `""`, stderr exact conflict line, exit `1`; `--failOn MIT` → stdout `""`, exact deny line, `1`; `--onlyAllow MIT` → stdout `""`, exact deep rejection line, `1`; `--onlyAllow MIT,ISC` → stdout `""`, exact warning then alpha rejection lines, `1`; `--packages app@1.0.0 --failOn MIT,ISC` → exact SPEC app JSON including temporary path and two trailing LF, exact failOn warning, `0`; `--packages app@1.0.0 --onlyAllow ' ; '` → same JSON, stderr `""`, `0`; replacing allow with `ISC` → stdout `""`, exact app rejection, `1`; `--help --failOn MIT --onlyAllow ISC` → stdout `""`, stderr `helpText`, `0`. Compare complete stdout/stderr/status, no source run.
-  Acceptance: PLAN WP6; SPEC complete examples and SC-002; real executable and real input files. Existing successful JSON cases have already been verified in `specs/license-policy/BUILD.md`; rerun after the debug fix.
+- [x] T014 Verify `TestPolicyExecutable(t *testing.T)` in `target/cmd/license-checker/policy_executable_test.go` after wiring: build the real executable and run against real temporary input files reproducing the SPEC realistic fixture and its numeric variant, adapting `/audit` paths.
+  Depends: T013; existing fixture contract in `specs/ANALYSIS.md` § Realistic fixture and `specs/result-selection/SPEC.md`; no source execution.
+  Test: `target/cmd/license-checker/policy_executable_test.go`: realistic `--no-color --json --relativeLicensePath --customPath <layout> --failOn ISC` → stdout `""`, stderr `Found license defined by the --failOn flag: "ISC". Exiting.\n`, exit 1; same with `--onlyAllow ISC` → stdout `""`, stderr `Package "b@1.0.0" is licensed under "BSD-3-Clause,MIT" which is not permitted by the --onlyAllow flag. Exiting.\n`, exit 1; numeric-i variant `--packages i@1.0.0 --onlyAllow MIT` → stdout `""`, stderr `TypeError: restricted[item].licenses.indexOf is not a function\n`, exit 1. Assert no output file is created. TC-001 `--failOn MIT` and TC-002 `--failOn 'MIT;ISC'` on explicitly named fixture equivalents → exit 1. Run with debug disabled.
+  Acceptance: PLAN WP06 and validation gates; SPEC complete realistic failure examples, numeric variant, TC-001/002 and SC-002. There is no complete successful report example owned by F-006.
 
 ## Implementation Strategy
 
-- **Recommended start**: T001–T004 and T005–T008 are leaf-first policy work. Execute T005–T008 before T009; do not recreate predecessor packages.
-- **Critical path**: token preparation and matching precede ordered enforcement, completion, validation, wiring and executable verification.
-- **Risk areas**: JS strict equality vs array/string indexOf, JS whitespace and coercion, callback vs fatal vs intentional rejection, existing provisional rendering, and unavailable historical fixture.
-- **Handoff checklist**: all P1 tasks pass; all validation and binary cases pass or unresolved items are retained; Builder starts `BUILD.md` evidence; no unacknowledged NEEDS CLARIFICATION items.
-- **Per-story counts**: US1 10, US2 1, US3 4. MVP: T001–T010 plus their explicit dependencies and final integration/verification.
+- **Recommended start**: T009; completed T001–T008 and the pre-existing command-boundary tests retain their existing evidence. Execute each new test before implementation.
+- **Critical path**: Follow the `Depends:` notes; final wiring and real-binary verification are T013 and T014.
+- **Risk areas**: JS trim must remove U+FEFF but not U+0085; F-005's gate closed under the three-run rule with that prior risk. Existing ELOOP, NOTICE-race and resolver-diagnostic risks remain; do not claim these are resolved by policy tests. Prior warning/debug bytes are not retracted. Historical R's bytes are unknown.
+- **Handoff checklist**:
+  - [x] P1 tasks T001–T003 complete.
+  - [x] Repaired validation and executable tests pass; build and race commands recorded.
+  - [x] Builder starts BUILD.md evidence.
+  - [x] No unresolved NEEDS CLARIFICATION items.
+
+**Story counts**: US1 3, US2 2, US3 2. **MVP**: T001–T003 provide P1 primitives; T004–T014 are required for the full, reachable F-006 milestone. **Format validation**: all fourteen numbered tasks include an exact path, sequential ID, `Depends:`, concrete `Test:` and `Acceptance:`. **Unresolved items**: none.

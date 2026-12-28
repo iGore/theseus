@@ -5,53 +5,27 @@ import (
 	"strconv"
 )
 
-type Object struct {
-	keys          []string
-	values        map[string]Value
-	hidden        map[string]Value
-	prototype     *Object
-	nullPrototype bool
+func NewObject() *Object { return &Object{} }
+func (o *Object) Set(key string, value Value) {
+	for i := range o.entries {
+		if o.entries[i].key == key {
+			o.entries[i].value = value
+			return
+		}
+	}
+	o.entries = append(o.entries, entry{key, value})
 }
-
 func (o *Object) SetHidden(key string, value Value) {
 	if o.hidden == nil {
 		o.hidden = make(map[string]Value)
 	}
 	o.hidden[key] = value
 }
-
-func NewObject() *Object {
-	return &Object{values: make(map[string]Value)}
-}
-
-func (o *Object) DefineOwn(key string, v Value) {
-	if _, ok := o.values[key]; !ok {
-		o.keys = append(o.keys, key)
-	}
-	o.values[key] = v
-}
-
-func (o *Object) Set(key string, v Value) {
-	if key == "__proto__" {
-		if v.Kind == Null {
-			o.prototype = nil
-			o.nullPrototype = true
-		}
-		if p, ok := v.Data.(*Object); ok && p != nil {
-			o.prototype = p
-			o.nullPrototype = false
-		}
-		return
-	}
-	if _, ok := o.values[key]; !ok {
-		o.keys = append(o.keys, key)
-	}
-	o.values[key] = v
-}
-
 func (o *Object) Get(key string) (Value, bool) {
-	if v, ok := o.values[key]; ok {
-		return v, true
+	for _, e := range o.entries {
+		if e.key == key {
+			return e.value, true
+		}
 	}
 	if v, ok := o.hidden[key]; ok {
 		return v, true
@@ -59,46 +33,37 @@ func (o *Object) Get(key string) (Value, bool) {
 	if o.prototype != nil {
 		return o.prototype.Get(key)
 	}
-	if !o.nullPrototype {
-		switch key {
-		case "__proto__":
-			return NewValue(o), true
-		case "constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__":
-			return NewValue(struct{}{}), true
-		}
-	}
-	return Undefined, false
+	return Undefined(), false
 }
-
 func (o *Object) Delete(key string) {
 	delete(o.hidden, key)
-	if _, ok := o.values[key]; !ok {
-		return
-	}
-	delete(o.values, key)
-	for i, k := range o.keys {
-		if k == key {
-			o.keys = append(o.keys[:i], o.keys[i+1:]...)
+	for i, e := range o.entries {
+		if e.key == key {
+			o.entries = append(o.entries[:i], o.entries[i+1:]...)
 			return
 		}
 	}
 }
 
-func (o *Object) OwnKeys() []string {
-	indices := make([]string, 0)
-	other := make([]string, 0)
-	for _, k := range o.keys {
-		n, err := strconv.ParseUint(k, 10, 32)
-		if err == nil && n < 4294967295 && strconv.FormatUint(n, 10) == k {
-			indices = append(indices, k)
+func (o *Object) Keys() []string {
+	type index struct {
+		key string
+		n   uint64
+	}
+	var indexes []index
+	var others []string
+	for _, e := range o.entries {
+		n, err := strconv.ParseUint(e.key, 10, 32)
+		if err == nil && n < 4294967295 && strconv.FormatUint(n, 10) == e.key {
+			indexes = append(indexes, index{e.key, n})
 		} else {
-			other = append(other, k)
+			others = append(others, e.key)
 		}
 	}
-	sort.Slice(indices, func(i, j int) bool {
-		a, _ := strconv.ParseUint(indices[i], 10, 32)
-		b, _ := strconv.ParseUint(indices[j], 10, 32)
-		return a < b
-	})
-	return append(indices, other...)
+	sort.Slice(indexes, func(i, j int) bool { return indexes[i].n < indexes[j].n })
+	keys := make([]string, 0, len(o.entries))
+	for _, i := range indexes {
+		keys = append(keys, i.key)
+	}
+	return append(keys, others...)
 }

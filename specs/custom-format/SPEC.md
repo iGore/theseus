@@ -1,171 +1,167 @@
-# Feature Specification: Custom Format Loading
+# Feature Specification: Load a custom format
 
-**Created**: 2026-12-26  
+**Created**: 2026-12-28  
 **Status**: Draft  
-**Input**: F-003 — Custom format loading.
+**Input**: F-002 — Load a custom format
 
 ## Scope
 
-Load a JSON value synchronously from a custom format path and pass the selected value to record construction. F-002 owns argv parsing and path resolution; F-006 owns projection and its downstream null failure; F-009 and F-010 own report formatting and delivery. This slice returns an in-memory value rather than emitting a report. [SA-001] [SA-002]
+Load a JSON value from `customPath`, or retain a directly supplied `customFormat`, and hand the resulting value to package traversal. F-001 owns argument parsing and absolute CLI path resolution; F-004 owns field inclusion, projection, and unchecked access; F-007 owns report formatting and observable CLI streams. Thus this slice emits an intermediate value, not a report or process exit. Realistic multi-record report examples and the null-schema process failure belong to those downstream slices. [SA-01] [SA-02]
+
+Evidence: [SA-01] `specs/ANALYSIS.md` Input-Field Inventory, Function Inventory, custom configuration dependency contract and Source Test Inventory; [SA-02] `specs/USE-CASES.md` F-002 and `specs/cli-invocation/SPEC.md`; [SA-03] CodeGraphContext `lib/index.js:261` `init` and `:593` `parseJson`; [SA-04] ANALYSIS realistic fixture and Source fixtures; [SA-05] ANALYSIS Untested behaviour and custom Error contract.
 
 ## User Scenarios & Testing
 
-### User Story 1 - Load a custom format (Priority: P1)
+### User Story 1 — Load a custom layout (Priority: P1)
 
-A caller supplies a file to control the fields available to the record construction stage.
+A user supplies a JSON layout file and the scanner receives its exact parsed value.
 
-**Why this priority**: File-based configuration is the CLI entry to custom formats.
+**Why this priority**: File-based configuration is the primary purpose of this slice.
 
-**Independent Test**: Provide a controlled UTF-8 file and inspect the selected format before scanning.
-
-**Acceptance Scenarios**:
-
-1. **Given** `/scan/format.json` contains exactly `{"description":"n/a","audit":"unset","licenseModified":"no","publisher":false}` followed by LF, **When** `parseJson("/scan/format.json")` is called, **Then** it returns exactly `{description:"n/a",audit:"unset",licenseModified:"no",publisher:false}` in that property order. [SA-002] [SA-003]
-2. **Given** that file and options `{customPath:"/scan/format.json",customFormat:{audit:"old"}}`, **When** initialization selects the format, **Then** the old format is replaced with `{description:"n/a",audit:"unset",licenseModified:"no",publisher:false}` before graph reading and the same value is supplied to record construction. Derived from code. [SA-002]
-3. **Given** options `{customPath:"",customFormat:{audit:"old"}}`, **When** initialization selects the format, **Then** `customFormat` remains `{audit:"old"}` and no format file is read. Derived from code. [SA-002]
-
-### User Story 2 - Preserve failures and JSON values (Priority: P2)
-
-A caller receives the actual parsed JSON value or the error value produced by loading, without a fabricated successful configuration.
-
-**Why this priority**: Failure and non-object roots affect downstream behavior.
-
-**Independent Test**: Invoke the loader with a non-string, a missing path, invalid JSON, and valid primitive JSON.
+**Independent Test**: Load `/audit/layout.json` from the realistic fixture without running a package scan.
 
 **Acceptance Scenarios**:
 
-1. **Given** input `null`, **When** calling `parseJson(null)`, **Then** it returns an `Error` whose message is exactly `did not specify a path`, rather than throwing it. [SA-002] [SA-004]
-2. **Given** a nonexistent `/scan/missing.json`, **When** calling `parseJson("/scan/missing.json")`, **Then** it returns the filesystem `Error` value, with code `ENOENT`, rather than throwing it; initialization passes that value as `customFormat` and does not report it as the scan callback error. Derived from code. [SA-002] [SA-004]
-3. **Given** `/scan/broken.json` contains exactly `{`, **When** calling `parseJson("/scan/broken.json")`, **Then** it returns the original JSON parser `SyntaxError` value, not a thrown error. Derived from code. [SA-002]
-4. **Given** `/scan/null.json` contains exactly `null` and options `{customPath:"/scan/null.json",customFormat:{audit:"old"}}`, **When** initialization selects the format, **Then** it assigns actual `null`, not the old object or an error. Derived from code. [SA-002]
-5. **Given** `/scan/array.json` contains exactly `["x",false]` or `/scan/number.json` contains exactly `42`, **When** each is loaded, **Then** the respective value is `["x",false]` or `42`, with no root-type validation. Derived from code. [SA-002]
-6. **Given** the exact correct source fixture below, **When** calling `parseJson("./tests/config/custom_format_correct.json")` from the source root, **Then** the complete result is `{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}` in that order. [SA-004]
-7. **Given** the exact broken source fixture below, **When** calling `parseJson("./tests/config/custom_format_broken.json")` from the source root, **Then** the returned value is a `SyntaxError` caused by the single quote at byte offset 16, not a file-read error. [SA-003] [SA-004]
-8. **Given** the controlled null-root CLI fixture below and the stated modern-V8 diagnostic assumption, **When** scanning it, **Then** stdout is empty, the diagnostic line is `TypeError: Cannot read properties of null (reading 'repository')\n`, and exit status is 1. [SA-003]
-9. **Given** the canonical correct fixture bytes below, **When** loading them unchanged and then loading a second file consisting of bytes `EF BB BF` followed by those same bytes under the named `Native-JSON` diagnostic profile, **Then** the first returns the seven-field ordered object specified below and the second returns a `SyntaxError` value without throwing or printing it. [SA-002] [SA-003] [SA-004]
+1. **Given** `/audit/layout.json` contains the exact fixture JSON in the output contract, **When** `customPath` is `/audit/layout.json`, **Then** the loaded value is the exact ordered object shown there. [SA-03] [SA-04]
+2. **Given** direct `customFormat` is `{"name":"old"}` and `/audit/layout.json` has the fixture content, **When** both are supplied, **Then** the file object replaces the direct object completely, including its `name:"none"` value. [SA-03] [SA-04]
+3. **Given** `customPath` is absent or `""` and `customFormat` is `{"name":"old"}`, **When** scan initialization begins, **Then** the existing object remains `{"name":"old"}` and no custom file is read. [SA-03]
+4. **Given** the two directly supplied records and schema D in the FR-006 boundary example, **When** initialization loads `/audit/custom-d.json` and hands the result to a recording consumer, **Then** the consumer receives exactly the schema D object shown in that example, with the supplied records unchanged. [SA-01] [SA-03]
+
+### User Story 2 — Preserve load failures as data (Priority: P2)
+
+A caller receives a failure value as the configuration, rather than a thrown load exception or a replacement empty object.
+
+**Why this priority**: Error shape affects downstream field selection and must not be hidden.
+
+**Independent Test**: Load a nonexistent file and inspect the returned error and its enumerable fields.
+
+**Acceptance Scenarios**:
+
+1. **Given** `/audit/missing.json` does not exist, **When** that string is loaded, **Then** the returned value is an Error with `code:"ENOENT"`, `syscall:"open"`, `path:"/audit/missing.json"` and `errno:-2` **uncertain**, with enumerable key order `["errno","code","syscall","path"]` **uncertain**; it is assigned as `customFormat`, not thrown. [SA-03] [SA-05]
+2. **Given** a file contains `{`, **When** it is loaded, **Then** the result is a truthy SyntaxError object with message `Unexpected end of JSON input` **uncertain**, and `Object.keys(result)` equal to `[]` under the Error-descriptor assumption, not `null` or `{}`. [SA-03] [SA-05]
+3. **Given** a direct loader input of `null`, **When** it is loaded, **Then** the returned value is an Error whose message is exactly `did not specify a path` and whose enumerable keys are `[]`. [SA-03] [SA-05]
+4. **Given** an unprivileged process is denied opening `/audit/layout.json`, **When** it is loaded, **Then** the returned Error has message `EACCES: permission denied, open '/audit/layout.json'` and ordered enumerable pairs `[["errno",-13],["code","EACCES"],["syscall","open"],["path","/audit/layout.json"]]` under the POSIX baseline assumption, **uncertain**; no exception is thrown by the loader. [SA-05]
+5. **Given** `tests/config/custom_format_broken.json` has the exact bytes in TC-005, **When** it is loaded, **Then** the SyntaxError message is `Unexpected token ' in JSON at position 16` under the legacy baseline assumption, **uncertain**, and its enumerable keys are `[]`. [SA-05]
+
+### User Story 3 — Preserve non-object JSON (Priority: P3)
+
+A caller can pass syntactically valid JSON without an imposed schema.
+
+**Why this priority**: Rejecting primitive or null configurations would change source behavior.
+
+**Independent Test**: Load `null`, an array, a string and a number from files and compare values exactly.
+
+**Acceptance Scenarios**:
+
+1. **Given** file contents `null`, `["x","y"]`, `"ab"` and `42` respectively, **When** each is loaded, **Then** the values are respectively null, the two-element array, string `ab` and number `42`; none is rejected or coerced. [SA-03] [SA-05]
+2. **Given** file contents `{"z":1,"2":"two","1":"one","a":false}`, **When** loaded, **Then** JavaScript own-key enumeration is `["1","2","z","a"]`, with values unchanged. [SA-01] [SA-03]
 
 ### Edge Cases
 
-- An empty string is a string for direct `parseJson` and is passed to the filesystem; a falsy `customPath` in `init` is not loaded. [SA-002]
-- Invalid JSON, absent files, unreadable files and non-string direct input return errors as values. A truthy non-string `customPath` also overwrites the existing format with `Error("did not specify a path")`. [SA-002]
-- A loaded `null` is passed onward; with an eligible record F-006 dereferences `repository` on null and fails. Runtime diagnostic spelling is not pinned. [SA-003]
-- Arbitrary JSON object keys and values are retained; F-006, not this slice, determines their effect on records. [SA-003]
+- An empty string is falsy as `customPath` in `init`, but `parseJson("")` directly attempts to read it and returns the resulting filesystem Error. [SA-03]
+- JSON `null` is a successfully loaded null value, distinct from an absent custom format; F-004 owns the resulting unchecked property access. A malformed document produces a truthy Error rather than null. [SA-01] [SA-05]
+- Errors are not callback scan errors merely because loading failed; their values are passed onward, where enumerable properties may affect output. [SA-03] [SA-05]
 
 ## Requirements
 
 ### Functional Requirements
 
-- **FR-001**: `parseJson` MUST return a fresh `Error` with message `did not specify a path` for every non-string argument, including `null`, without reading a file. [SA-002]
-- **FR-002**: For a string, `parseJson` MUST synchronously read the specified path as UTF-8, call standard JavaScript `JSON.parse` without a reviver, and return the resulting value unchanged; valid object, array, string, number, Boolean and null roots MUST all be accepted. For example `{"audit":"unset"}` → `{audit:"unset"}`, and `false` → `false`. [SA-002]
-- **FR-003**: The loader MUST catch and return the actual filesystem or JSON parse exception as a value, preserving its error kind, message and available native properties; it MUST NOT replace it with an empty object or print it. For `/scan/missing.json`, absent file → filesystem `Error` with `code:"ENOENT"`; for `{` → `SyntaxError`. Native message spelling is runtime-dependent. [SA-002] [SA-003]
-- **FR-004**: Before graph reading, initialization MUST mutate `options.customFormat` to the `parseJson(options.customPath)` result when `customPath` is truthy, even when it is an error, primitive, array or null; otherwise preserve the previous field and its absence. Pass the selected value unchanged into flatten. Collision example: `{customPath:"/scan/format.json",customFormat:{audit:"old"}}` with fixture file → fixture object, not `{audit:"old"}`. [SA-002]
-- **FR-005**: The custom-load error value MUST NOT itself be printed or be passed as the scan callback error. Other pipeline errors and debug streams remain owned by their respective slices. [SA-003]
-- **FR-006**: Preserve all source-test assertions TC-001–TC-005, including their limited predicates, without treating historical runner state or installed graph as fixed. [SA-004] [SA-005]
-- **FR-007**: Preserve standard JSON parsing semantics, including object insertion order, duplicate key last value without moving its existing position, and invalid input yielding a parser error. Example `{"a":1,"b":2,"a":3}` → `{a:3,b:2}`. [SA-002]
-- **FR-008**: Do not trim or strip a BOM before JSON parsing. Error objects are truthy values: retain their native enumerable own properties for downstream `Object.keys` and do not inject `message` or `stack` as custom defaults; downstream projection and file-field gates are owned by F-006. Example: a plain `Error("did not specify a path")` has no application-added enumerable defaults and still activates truthy-format gates. [SA-003]
+- **FR-001**: Before dependency traversal, after the optional `scanning %s` debug call, initialization MUST check JavaScript truthiness of `customPath`; when truthy it MUST synchronously call the loader and assign its result to `options.customFormat`, replacing any existing value, before resolver invocation. When falsy it MUST retain the existing value, including absence. Example collision: direct `{"name":"old"}` plus fixture file → fixture object; absent path plus that object → `{"name":"old"}`. [SA-03]
+- **FR-002**: The loader MUST accept only a string path; any other value MUST return a new Error with message `did not specify a path`, not throw. Example `null` → Error(message=`did not specify a path`, enumerable keys `[]`). [SA-03] [SA-05]
+- **FR-003**: For a string path, the loader MUST read the complete file synchronously as UTF-8 and apply native `JSON.parse` semantics without schema validation. Example fixture path → the exact six-field object below; file bytes `["x","y"]` → array `["x","y"]`. [SA-03] [SA-04]
+- **FR-004**: The loader MUST catch file-read and JSON-parse errors and return the actual Error as data, preserving its type, message, and enumerable properties rather than replacing it with an empty map or throwing. Example missing `/audit/missing.json` → ENOENT Error with the properties in Story 2, **uncertain**. Denied open and malformed JSON MUST preserve the exact baseline values in the error fixtures below. Do not apply the package-manifest parser's enhanced error wrapper. [SA-03] [SA-05]
+- **FR-005**: The returned value MUST preserve JSON types, values, own-property ordering and falsy values. Examples `null` → null; `false` → false; `{"a":false,"b":null}` → object with keys `["a","b"]` and exact values false and null. Do not equate null, Error, an empty object, or an absent custom format. [SA-01] [SA-03]
+- **FR-006**: Hand the loaded or directly supplied custom-format value unchanged to the consumer before record projection. The exact independently testable boundary example follows. TC-001 through TC-003 also exercise the consumer's integration with F-004; their historical assertions are preserved in the source test table, without making F-004 a prerequisite for implementing or testing this loader. [SA-01] [SA-03]
+
+**FR-006 boundary example — derived from code.** Supply the following two records directly to a recording consumer as test inputs, not to the loader or a resolver. There are no other records. They are test context, not a purported F-002-produced record map. [SA-01] [SA-03]
+
+```json
+[
+  {"name":"demo","version":"1.0.0","license":"MIT"},
+  {"name":"abbrev","version":"1.0.9","license":"ISC","description":"Like ruby's abbrev module, but in js"}
+]
+```
+
+Let `/audit/custom-d.json` contain exactly `{"name":"<<Default Name>>","description":"<<Default Description>>","pewpew":"<<Should Never be set>>"}` and call the F-002 initialization boundary with `customPath:"/audit/custom-d.json"`. The consumer captures the loader-produced `customFormat`, exactly:
+
+```json
+{
+  "name": "<<Default Name>>",
+  "description": "<<Default Description>>",
+  "pewpew": "<<Should Never be set>>"
+}
+```
+
+The consumer's record inputs remain exactly the two objects above, in the same order. No record projection or serialization is performed by F-002. The captured custom-format keys are exactly `["name","description","pewpew"]`; no keys are added or removed. This boundary example uses the same schema D as TC-001/TC-002 without claiming to reproduce historical `R` or requiring F-004. [SA-01] [SA-03]
 
 ### Output Contract
 
-| Case | Exact output and observable behavior |
-|---|---|
-| Successful load | One in-memory JSON value; no envelope, no application-added fields, no sorting. Own-key enumeration follows JavaScript: integer-index keys ascending, then other keys in insertion order. |
-| Non-string input | `Error` value, message `did not specify a path`; no throw. |
-| File/read failure | Returned original filesystem error; e.g. missing file has `code:"ENOENT"`. |
-| Invalid JSON | Returned original `SyntaxError`. |
-| Loading stage streams | With debug disabled, stdout `""`, stderr `""`; no process exit is initiated by the loader. No indentation or trailing newline is added to an in-memory value. |
-| Selected value | `options.customFormat` is overwritten only when `customPath` is truthy; its value is passed to flatten unchanged. |
+The loader returns one value, not a serialized text stream: no report header, indentation, delimiter, trailing newline, output file, stdout, stderr or exit status is produced by `parseJson`. An Error is an object value, not an error exit. Debug output from surrounding `init` is a separate optional call; output routing and scan effects belong to F-007. [SA-03]
 
-Realistic fixture complete loader output, derived from code: input file `/scan/format.json` is the four-field file in `ANALYSIS.md` § Realistic fixture; output is exactly `{description:"n/a",audit:"unset",licenseModified:"no",publisher:false}`. This is the entire output of this slice, not a rendered report. The later report includes installed but undeclared `spare@1.0.0` and `shared@1.0.0`; its complete record contract belongs to F-006/F-009. [SA-003]
+**Realistic fixture, complete intermediate output**: cwd `/audit/desk`; `/audit/layout.json` contents:
 
-**Controlled null-root error example**, derived from code: use the realistic `/scan` fixture, replace `/scan/format.json` with `null\n`, disable debug and Node preloads/exception handlers, then invoke `--start /scan --json --no-color --customPath /scan/format.json`. On the explicitly assumed modern V8/Node diagnostic variant, stdout is exactly `""`; stderr, excluding runtime-owned stack, source excerpts and banner, is exactly `TypeError: Cannot read properties of null (reading 'repository')\n`; exit code is `1`. This illustrative wording is not pinned or claimed as observed in the source environment. The invariant is an uncaught TypeError at the `repository` lookup before the callback, not a custom-loading diagnostic or `Found error`. [SA-003]
+```json
+{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}
+```
+
+Returned value: object with exact own key order `["name","description","licenseModified","path","licenseText","copyright"]` and exact respective values `["none","n/a","no",false,"none","none"]`. No sorting or aggregation occurs. The loaded value has all six fields; `path:false` is not deleted. F-004 determines the records, including installed-but-undeclared `extra@1.0.0`; F-007 renders the complete report. [SA-04]
+
+**Error-as-data fixtures**: these are returns, not stderr text or exit codes. All runtime-derived values are baseline assumptions and **uncertain**. `message` and `stack` are non-enumerable own properties and `name` is inherited. [SA-03] [SA-05]
+
+| Input | Type and exact message | Enumerable ordered pairs |
+|---|---|---|
+| direct `null` | Error: `did not specify a path` | `[]` |
+| missing `/audit/layout.json` | Error: `ENOENT: no such file or directory, open '/audit/layout.json'` | `[["errno",-2],["code","ENOENT"],["syscall","open"],["path","/audit/layout.json"]]` |
+| denied open `/audit/layout.json` | Error: `EACCES: permission denied, open '/audit/layout.json'` | `[["errno",-13],["code","EACCES"],["syscall","open"],["path","/audit/layout.json"]]` |
+| readable TC-005 malformed fixture | SyntaxError: `Unexpected token ' in JSON at position 16` | `[]` |
+| readable empty file or file containing `{` | SyntaxError: `Unexpected end of JSON input` | `[]` |
+
+TC-005's first invalid single quote is UTF-16 offset 16, line 3 column 2. A modern V8 alternative is `Expected double-quoted property name in JSON at position 16 (line 3 column 2)`; the selected exact example uses the historical legacy baseline, not a normalization performed by the source. Never add the unrelated parser wrapper's `position`, `code`, or `systemError`. [SA-05]
 
 ### Algorithm Fidelity
 
-Execute these rules in order, preserving JavaScript truthiness and standard JSON parsing: [SA-002]
+Complete ordered rules for loading and assignment [SA-03]:
 
-| Order | Condition | Result |
+| Order | Condition | Action and worked example |
 |---|---|---|
-| 1 | `typeof jsonPath !== "string"` | return `Error("did not specify a path")` |
-| 2 | string path | synchronously read as UTF-8 |
-| 3 | read succeeds | parse all text with `JSON.parse`; return any resulting JSON value |
-| 4 | read or parse throws | catch and return the same exception object |
-| 5 | `init` and truthy `options.customPath` | assign returned value to `options.customFormat`, replacing prior value |
-| 6 | `init` and falsy or absent `options.customPath` | do not modify `options.customFormat` |
-| 7 | either init branch | pass selected value to flatten |
+| 1 | At `init`, `customPath` truthy | Assign `options.customFormat = parseJson(options.customPath)` even if another format exists or the result is an Error. `customPath:"/audit/layout.json"` plus `customFormat:{"name":"old"}` → fixture object. |
+| 2 | At `init`, `customPath` falsy or absent | Leave `customFormat` unchanged. `customPath:""` plus `customFormat:{"name":"old"}` → `{"name":"old"}`. |
+| 3 | Loader input not a string | Return new Error `did not specify a path`. `null` → Error, not thrown. |
+| 4 | Loader input string, read succeeds and native JSON parsing succeeds | Return parsed JSON as-is. File `false` → Boolean false; file `{"a":1}` → object `{"a":1}`. |
+| 5 | Loader input string, read or parse fails | Catch and return the actual Error object. Missing `/audit/missing.json` → ENOENT Error; file `{` → SyntaxError. |
 
-Dependency: native `fs.readFileSync` UTF-8 decoding and `JSON.parse` semantics in `lib/index.js:parseJson` are the source contract. Implementations MUST match their observable result and error categories; F-002 defines CLI path normalization. There is no source report formatter in this slice. [SA-002] [SA-005]
+Dependency to replicate: native `fs.readFileSync` with `{encoding:'utf8'}` followed by native `JSON.parse`; successful parsing must retain JSON number, Boolean, string, null, array and object distinctions, and JS own-property enumeration order including ascending integer-index keys before other insertion-ordered keys. A replacement MUST match this contract; Story 3 exercises type and ordering. Error enumerable properties are part of the downstream data contract. [SA-03] [SA-05]
 
 ### Key Entities
 
-- **Custom path**: string path after F-002 parsing, or a programmatically supplied value.
-- **Custom format value**: any parsed JSON value or returned error, attached to options and handed to F-006.
+- **Custom format value**: arbitrary JSON value, direct option, or returned Error; it is passed unchanged to traversal.
+- **Custom path**: string path or absent/falsy option; F-001 resolves CLI path arguments.
 
 ## Source Test Cases
 
-All tests are `tests/test.js`; source paths and original assertion predicates are preserved. [SA-004] [SA-005]
+All tests are from `tests/test.js`; `R` is the project root and `D` is `{name:'<<Default Name>>',description:'<<Default Description>>',pewpew:'<<Should Never be set>>'}`. Exact assertions, including weak comparisons, are preserved. FR-006 covers TC-001–003; FR-002–004 cover TC-004–007. [SA-01] [SA-04]
 
 | ID | Source test name | Function or command | Exact input | Exact expected value |
 |---|---|---|---|---|
-| TC-001 | custom formats / should create a custom format using customPath | `parse` / `init` | Append `--customPath ./customFormatExample.json` to existing process argv; parse; set start to source root; pop appended arguments; invoke init; independently read root `customFormatExample.json`. | File content `!= undefined` and `!= null`; for each output record and each format key, `filtered[licenseItem][definedItem] != 'undefined'` (the string). Historical argv, cwd and records are not fixed. |
-| TC-002 | json parsing / should parse json successfully (File exists + was json) | `parseJson` | `./tests/config/custom_format_correct.json` | Result `!= undefined`, `!= null`; `licenseModified == 'no'`; `licenseText` truthy. |
-| TC-003 | json parsing / should parse json with errors (File exists + no json) | `parseJson` | `./tests/config/custom_format_broken.json` | Result `instanceof Error`. |
-| TC-004 | json parsing / should parse json with errors (File not found) | `parseJson` | `./NotExitingFile.json` | Result `instanceof Error`. |
-| TC-005 | json parsing / should parse json with errors (null passed) | `parseJson` | `null` | Result `instanceof Error`. |
+| TC-001 | and give us results (should parse local with unknown and custom format) | `init` | start R, `customFormat:D` | `Object.keys(output).length > 70`; `output['abbrev@1.0.9'].description` = `Like ruby's abbrev module, but in js` |
+| TC-002 | should create a custom format using customFormat successfully | `init` | start R, `customFormat:D` | Each row's `name`, `description`, `pewpew` not equal undefined; each `pewpew` = `<<Should Never be set>>` |
+| TC-003 | should create a custom format using customPath | parse argv then `init` | `--customPath ./customFormatExample.json`, start R; example file = `{"name":"","version":"","description":"","licenses":"","copyright":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}` | Separately parsed schema is not undefined or null; for every row and schema key, value is not equal to literal string `'undefined'`. |
+| TC-004 | should parse json successfully (File exists + was json) | `parseJson` | `./tests/config/custom_format_correct.json` = `{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}` | Result not undefined or null; `licenseModified` = `no`; `licenseText` truthy. |
+| TC-005 | should parse json with errors (File exists + no json) | `parseJson` | `./tests/config/custom_format_broken.json`, exact contents below | Result `instanceof Error` is true. |
+| TC-006 | should parse json with errors (File not found) | `parseJson` | `./NotExitingFile.json`, missing | Result `instanceof Error` is true. |
+| TC-007 | should parse json with errors (null passed) | `parseJson` | `null` | Result `instanceof Error` is true. |
 
-TC-001 is also F-002 TC-001/TC-010; those are not distinct source tests. The controlled F-002 example uses cwd `/fixture`, preexisting argv `["/node","/runner","./tests/test.js"]`, and obtains `customPath:"/fixture/customFormatExample.json"`; it is not a capture of the test runner. [SA-005]
-
-### Exact source fixture bytes
-
-Each code block is a JSON string encoding the complete ASCII file bytes, not the file's parsed value. Decode `\t` and `\n`; each file has the displayed final LF, no BOM and no CR. [SA-004]
-
-`tests/config/custom_format_correct.json` (143 bytes):
-
-```json
-"{\n\t\"name\": \"\",\n\t\"version\": \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\",\n\t\"licenseFile\": \"none\",\n\t\"licenseText\": \"none\",\n\t\"licenseModified\": \"no\"\n}\n"
-```
-
-Its complete result is `{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}`. This is derived from the bytes, not a stronger historical test assertion.
-
-**FR-008 exact paired test, `Native-JSON` diagnostic profile:** Let `B` be precisely the 143 decoded bytes above. With `/scan/canonical.json = B`, `parseJson("/scan/canonical.json")` returns the complete ordered object `{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}`. With `/scan/bom.json = EF BB BF || B` (146 bytes, `||` denotes byte concatenation), `parseJson("/scan/bom.json")` returns the native `SyntaxError` produced when `JSON.parse` encounters the leading decoded U+FEFF; it does not return the object. For each direct call stdout and stderr are exactly `""`, and no exit is initiated. Under this named profile, error class and offending leading character are fixed; the native message, stack and extra error properties are deliberately not fixed because the source does not pin the Node/V8 version. This is a static derivation, not an observed runtime capture. [SA-002] [SA-003] [SA-004]
-
-`tests/config/custom_format_broken.json` (116 bytes):
-
-```json
-"{\n\t\"name\": \"\",\n\t'version': \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\"\n\t\"licenseFile\": \"none\",\n\t\"licenseModified\": \"no\"\n"
-```
-
-The first invalid quote is byte/UTF-16 offset 16, line 3 column 2. Later defects are a missing comma and final brace; the parser returns only the first encountered error. The exact native message is runtime-dependent. [SA-003]
-
-`customFormatExample.json` (161 bytes):
-
-```json
-"{\n\t\"name\": \"\",\n\t\"version\": \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\",\n\t\"copyright\": \"\",\n\t\"licenseFile\": \"none\",\n\t\"licenseText\": \"none\",\n\t\"licenseModified\": \"no\"\n}\n"
-```
-
-Its complete parsed result is `{"name":"","version":"","description":"","licenses":"","copyright":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}`. TC-001's actual report remains runner- and graph-dependent. [SA-004]
-
-For TC-004, assume a POSIX host, accessible parent, and absent `./NotExitingFile.json`. The returned native error has `code:"ENOENT"`, `syscall:"open"`, and `path:"./NotExitingFile.json"`; its message, errno and property order depend on Node and OS. Direct calls do not apply nopt path resolution. Both TC-003 and TC-004 return their errors without printing or exiting; stdout and stderr are `""` for the isolated calls. [SA-003]
+TC-005 bytes: `"{\n\t\"name\": \"\",\n\t'version': \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\"\n\t\"licenseFile\": \"none\",\n\t\"licenseModified\": \"no\"\n"`; no closing brace.
 
 ## Success Criteria
 
-- **SC-001**: All five source assertions and all acceptance scenarios pass under their stated conditions.
-- **SC-002**: Each of the seven ordered branches has a positive example and no format-loading failure is silently replaced by an empty object.
+- **SC-001**: All seven source test assertions pass when their historical fixture and downstream dependencies are available.
+- **SC-002**: All acceptance scenarios produce the exact intermediate value and key order specified.
+- **SC-003**: The six realistic fixture fields survive loading in order, and loading failures remain Error values rather than becoming thrown load failures.
 
-## Assumptions
+## Assumptions and Open Questions
 
-- The pinned source is license-checker 25.0.1; fixture `/scan` and file contents are controlled, static derivations, not an execution of the source. [SA-001] [SA-003]
-- Debugging is disabled for the isolated stream contract; F-002 and F-010 own their respective diagnostics. [SA-003]
-- The unpinned Node version can change native exception message wording and enumerable error properties; do not treat an invented wording as source evidence. [SA-003]
-- For the worked null-root diagnostic only, assume a modern V8/Node variant with the stated plural `properties` message. This is a chosen illustrative runtime family, not a pinned source release or an execution result. Error stack, excerpts and banners are outside the workspace contract. [SA-003]
-
-## Open Questions
-
-None blocking this slice. Native error message wording and native enumerable properties are runtime-dependent, not application-authored; the controlled examples state their assumptions and preserve the error boundary. [SA-003]
-
-## Evidence
-
-- **SA-001**: `specs/USE-CASES.md` F-003 and dependencies.
-- **SA-002**: CodeGraphContext indexed `/workspace/lib/index.js`, `parseJson` and `init`.
-- **SA-003**: `specs/ANALYSIS.md` §§ Input-Field Inventory, Diagnostics and Exit Codes, Output Field Contract, Realistic fixture, Untested behaviour and Open Questions.
-- **SA-004**: `specs/ANALYSIS.md` § Source Test Inventory, custom formats and JSON parsing; § Source test fixtures (contents).
-- **SA-005**: `specs/flag-parsing/SPEC.md`, source test and deterministic runner reconstruction.
+- Standard Node Error descriptors make `message` and `stack` nonenumerable and `name` inherited; POSIX `open` errors use `errno:-2` for ENOENT and `errno:-13` for EACCES, with key order `errno,code,syscall,path`. Error values and ordering are **uncertain** baseline assumptions, not source-test assertions. An actual denied open by an unprivileged process is required for the EACCES example; EPERM is distinct. [SA-05]
+- Historical test `R` denotes the source test installation; its more-than-70-record dependency fixture is not reconstructed by this slice. [SA-01]
+- Historical Node 6/8 legacy V8 diagnostics are the selected baseline for malformed JSON examples above; newer V8 wording differs and is **uncertain**. Source code passes the native error through without wrapping or normalization. Other filesystem origins may carry different properties; report projection remains F-004/F-007. [SA-05]
+- Untested worked examples, **derived from code**: `{"name":"old"}` plus the realistic path → exact six-field fixture object; file `null` → null; file `"ab"` → `ab`; malformed `{` → truthy SyntaxError with `[]` enumerable keys under the stated assumption. Actual suppression and report effects are owned by F-004/F-007. [SA-03] [SA-05]

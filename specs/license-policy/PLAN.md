@@ -1,112 +1,107 @@
-# Implementation Plan: License Policy and Early Failure (F-008)
+# Implementation Plan: Enforce license policy
 
-**Date**: 2026-12-27 | **Spec**: [SPEC.md](SPEC.md) | **Architecture**: [ARCHITECTURE.md](../ARCHITECTURE.md)  
-**Dependencies**: [F-002 plan](../flag-parsing/PLAN.md), [F-007 plan](../record-selection/PLAN.md).
+**Date**: 2026-12-28 | **Spec**: [SPEC.md](SPEC.md) | **Architecture**: [ARCHITECTURE.md](../ARCHITECTURE.md)  
+**Input**: F-006; dependencies [F-001 plan](../cli-invocation/PLAN.md) and [F-005 plan](../result-selection/PLAN.md).
 
 ## Summary
 
-Implement CLI policy preflight, prepare the chosen semicolon-delimited list before resolution, and enforce it against F-007's ordered selection before callback completion. Preserve exact diagnostics, JavaScript matching and coercion, and the separate callback-error and fatal-error lanes. Do not implement reporting or delivery.
+Prepare the selected semicolon-delimited policy before resolver I/O, then check F-005's ordered restricted records before callback delivery. Preserve source JS matching and coercion, first-failure diagnostics and fatal unchecked-indexOf behavior. Pass the original records and pending error unchanged when no policy terminates; reporting belongs to F-007.
 
 ## Progress Checklist
 
-- [x] Scope, technical context and predecessor interfaces checked.
-- [x] Bottom-up work packages, dependencies and verification documented.
-- [ ] Implement each function test-first and complete validation.
+- [x] Scope confirmed against all stories, FR-001–008 and dependency plans.
+- [x] Technical context and decisions recorded.
+- [x] Bottom-up work packages, dependencies, test mappings and executable verification documented.
+- [ ] Decompose into test-first function tasks and implement.
 
 ## Decision Log
 
-- [x] Reuse F-002 `jsvalue` truthiness/coercion and `diag` console, F-007 selection outcome and `records.Table`, and F-005 namespaced error logger. No SPDX matching in policy.
-- [x] `policy.New(console)`, `Preflight`, `Prepare`, and `Enforce` are internal boundaries; no domain function calls `os.Exit`. Return intentional rejection separately from categorized unchecked failure and callback error.
-- [x] Direct `init` behavior is represented through internal stage inputs, not a Node ABI. Preserve failOn overwrite even when its resulting list is empty.
-- [x] Until F-009/F-010 exist, test pass-through at the real wired command boundary; do not fabricate report output. The conflict worked example is executable now.
+- [x] Reuse F-001 `cli.Options`, shared `jsvalue` compatibility operations and F-005 `records.Set`, `selection.Result` and `selection.Deliver`; do not recreate parsing, selection or delivery.
+- [x] `policy.Prepare(failOn, onlyAllow)` selects failOn last when both are truthy; retain separate ordered token lists. `Lists.Check` returns pass, refusal or fatal error, without performing I/O.
+- [x] The composition root prepares after layout and before resolver I/O, checks after selection and before `Deliver`, and emits only the applicable source-determined fatal/refusal line.
+- [x] Use documented assertion-preserving synthetic fixtures for historical R; do not claim its unknown installed bytes were recovered.
 
-## Open Questions and Blockers
+## Open Questions
 
-- [ ] **Blocked: historical replay of TC-001–TC-009**: the historic installed graph and runner are unavailable. Use explicit synthetic inputs to exercise the exact stated predicates and preserve the original policy strings, including COMPLETE; do not claim a historical replay, infer first offenders, or treat a stubbed exit as process termination.
-- [ ] **Blocked: full successful executable report examples** until F-009/F-010 provide real rendering and delivery. Assert the F-008 selected callback value at the wired boundary now and complete report-byte checks when those stages exist.
+- [x] No unresolved policy-rule blocker for specified inputs. Historical fixture bytes remain incomplete; TC-001–008 use assertion-preserving equivalents.
+- [ ] F-007 owns subsequent successful report output; do not manufacture a report at this milestone.
 
 ## Technical Context
 
-**Language/Version**: Go 1.27, module `theseus/license-checker`.  
-**Primary Dependencies**: Go standard library; existing `internal/jsvalue`, `diag`, `records`, `selection`, and F-002 parser.  
-**Storage**: ordered in-memory policy tokens and selected records; no policy-owned files.  
-**Testing**: `testing`, captured streams, injected resolver/callback/debug hooks and `os/exec`; synthetic fixtures; no source installation, execution or comparison.  
-**Target Platform**: Darwin arm64.  
-**Project Type**: internal policy stage and CLI composition.  
+**Language/Version**: Go, workspace toolchain observed 1.27.5.  
+**Primary Dependencies**: Go standard library and existing `cli`, `jsvalue`, `records`, `selection` and command wiring; no SPDX or report dependency in policy.  
+**Storage**: invocation-local lists and records; prior stages own filesystem access.  
+**Testing**: test-first `testing`, deterministic fixtures and command `run` seam; target-only `os/exec`; `go test ./...`, `go test -race ./...`, `go build ./cmd/license-checker`.  
+**Target Platform**: Darwin arm64, POSIX; specified modern-V8 fatal diagnostic baseline.  
+**Project Type**: native Go CLI, module `theseus/license-checker`.  
 **Performance Goals**: none specified.  
-**Constraints**: preserve exact stderr/LF and status, stage order, JS value semantics, first violation and error lanes; no process exit inside policy, fabricated downstream report, or SPDX satisfaction.  
-**Scale/Scope**: F-008 CLI preflight and direct-stage inputs; no numeric scale target specified.
+**Constraints**: preserve exact ordered behavior, streams and status; no Node, source execution, source installation, source-generated goldens or invented reports.  
+**Scale/Scope**: one local scan's restricted record set; policy only, no successful report serialization.
 
 ## Project Structure
 
 ```text
-specs/license-policy/{SPEC.md,PLAN.md,TASKS.md} # TASKS.md later
+specs/license-policy/
+├── SPEC.md
+├── PLAN.md
+└── TASKS.md                       # later Task Decomposer output
 target/
-├── cmd/license-checker/{main.go,main_test.go}
+├── cmd/license-checker/main.go    # extend existing run
 └── internal/
-    ├── policy/     # preflight, preparation, enforcement
-    ├── selection/  # existing outcome, separate callback and fatal errors
-    ├── records/    # existing ordered Table
-    ├── jsvalue/    # existing JS values, truthiness and coercion
-    └── diag/       # existing console and namespaced debug
+    ├── policy/                    # list preparation and check
+    ├── jsvalue/                   # reuse/extend JS compatibility leaves
+    ├── records/                   # F-004 ordered record set
+    ├── selection/                 # F-005 result and delivery
+    └── cli/                       # F-001 normalized policy options
 ```
 
-**Structure Decision**: Add only `internal/policy` and the three architecture-assigned wiring blocks to the existing composition root. Package helper names below define decomposition targets, not public CLI features.
+**Structure Decision**: Follow architecture and dependency plans; named helpers below are implementation seams, not additional user-facing interfaces. Existing shared functions are reused and extended only where their current contracts lack required behavior.
 
 ## Work Packages
 
-Write each function's tests first. TC identifiers refer to this SPEC; synthetic tests assert only the historical predicates, not unknown historical outputs. F-001–F-007 are prerequisites.
+Each package is test-first; source test identifiers refer to this SPEC. “Indirect” means the source assertion is exercised at a higher seam. Worked examples supplement, rather than replace, source tests.
 
-### WP1 — Token and matching primitives
+### WP01 — Token preparation leaves
 
-- [ ] Implement `SplitPolicyTokens`, `DenyMatches`, and `AllowMatches`. Split only on semicolons, JS-trim and drop empty tokens; retain commas. Deny compares a whole value strictly to a string token; allow uses JS string substring or array exact-element `indexOf`. Reuse F-002 JS operations and preserve fatal category/operation for unsupported inputs.
-- Tests: token prerequisites for **TC-002–TC-009**; `" ; MIT ; ; ISC "`, `"MIT,ISC"`, array versus string, expression substring and no SPDX interpretation.
-
+- [ ] Implement `policy.SplitTokens` with semicolon splitting, JS-compatible trim, empty-token removal and duplicate/order preservation; commas are literal. Use the existing JS trim primitive if available, extending it if necessary.
+- Functions depended on: existing `jsvalue` trim if present, otherwise standard primitives with JS whitespace semantics. Source tests: TC-002–008 indirectly; FR-001/008 examples for `" MIT ;; ISC ;MIT "`, `" ; "` and `"MIT,ISC"`.
 Depends: none
 
-### WP2 — Exact policy diagnostics
+### WP02 — Matching and interpolation leaves
 
-- [ ] Implement `ConflictDiagnostic`, `CommaWarning`, `DenyDiagnostic`, and `AllowDiagnostic` as side-effect-free formatting helpers. Use JS whole-value interpolation, including comma-joined arrays and literal unescaped quotes; preserve exact spelling, flag casing and one LF.
-- Tests: **TC-003** warning substring; SPEC exact conflict, both warnings, rejection lines, array coercion and quote cases.
-
+- [ ] Reuse or extend `jsvalue.StrictEqual`, `jsvalue.IndexOf` and `jsvalue.ToString` for policy's string substring, exact array-element membership, whole-value strict equality and JS array comma-joining, retaining ANSI bytes. Invalid `licenses.indexOf` receiver must return the specified typed fatal diagnostic, not panic.
+- Functions depended on: F-001 `jsvalue` primitives and F-005 `jsvalue.IndexOf`; no selection or policy orchestration. Source tests: TC-003–008 indirectly; FR-002/003/006 scalar, array, numeric and colored examples.
 Depends: none
 
-### WP3 — CLI preflight
+### WP03 — Policy list selection
 
-- [ ] Implement `New` and `Preflight` using F-002 tagged parsed values and injected console. After F-001 help/version, reject two truthy options before any warning or scan; otherwise warn once for a comma in the selected truthy CLI string and continue without splitting it.
-- Functions depend on WP2 diagnostic helpers and predecessor `jsvalue.Truthy`/console.
-- Tests: **TC-003**; conflict, empty-string option, warning/no warning and help/version precedence at command boundary.
+- [ ] Implement `policy.Prepare` and `policy.Lists`: start empty, select truthy onlyAllow then overwrite selection with truthy failOn, tokenize only the selected string. Cover false/empty, whitespace-only and both-truthy direct calls.
+- Functions depended on: WP01 `SplitTokens`, F-001 option values/truthiness. Source tests: TC-002–008 indirectly; FR-001/008 and algorithm rules 1–2.
+Depends: WP01
 
-Depends: WP2
+### WP04 — Per-record decision
 
-### WP4 — Chosen policy preparation
+- [ ] Implement `policy.CheckRecord` and refusal diagnostic construction: check whole license value against fail tokens by strict equality; otherwise invoke `licenses.indexOf` for every allow token, even after an earlier match. Return first refusal or fatal separately; use JS coercion for diagnostic interpolation.
+- Functions depended on: WP02 `StrictEqual`, `IndexOf`, `ToString`; prepared `Lists` from WP03. Source tests: TC-003–008 indirectly; FR-002–004/006, case-sensitive scalar/array, ANSI, numeric and first-failure examples.
+Depends: WP02, WP03
 
-- [ ] Implement `Prepare`: initialize both lists empty, choose truthy onlyAllow then independently overwrite with truthy failOn, tokenize only the chosen value before resolver. An empty resulting list does not restore overwritten allow tokens; a truthy non-string lacking callable `split` yields a synchronous categorized TypeError with source operation/message, before resolver and callback, not a Go panic.
-- Functions depend on WP1 `SplitPolicyTokens` and predecessor JS truthiness.
-- Tests: **TC-002, TC-004–TC-009** preparation prerequisites; absent, empty, whitespace/semicolon, comma, collision and `failOn:42` with resolver/callback spies.
+### WP05 — Ordered policy boundary
 
-Depends: WP1
+- [ ] Implement `policy.Lists.Check`: enumerate existing restricted-set keys without re-sorting or mutating records; stop at first refusal or fatal, otherwise return pass. Empty set and empty lists do no checks. Keep callback error and record identity with the caller rather than replacing either.
+- Functions depended on: WP04 `CheckRecord`, F-004 `records.Set` enumeration and F-005 `selection.Result`. Source tests: TC-003–008 using explicitly named assertion-preserving fixtures; FR-004/005/007, both fixture failures, selection restriction, pending error precedence and pass-through identity.
+Depends: WP04
 
-### WP5 — Ordered enforcement and completion
+### WP06 — Executable composition and verification
 
-- [ ] Implement `Enforce` and `CompletePolicy`: traverse the F-007 ordered table, invoke WP1 matchers, stop at first rejection with WP2 diagnostic and no callback/report. On success retain the original table, fields, order and callback error; debug-log a truthy error before completion and pass `(err || null, restricted)`. Keep F-007 fatal errors distinct and never enter enforcement on them.
-- Tests: **TC-001–TC-002 and TC-004–TC-009** predicates with explicitly synthetic records; include COMPLETE exactly as SPEC, stubbed-exit assertions without assuming termination, first offender, arrays, excluded/empty selection, full 13-record pass, callback error/debug and callback suppression. Additional precise controlled examples cover both deny and allow.
-
-Depends: WP1, WP2, WP4
-
-### WP6 — Wiring and executable verification
-
-- [ ] Add `preflightPolicy`, `preparePolicy`, and `enforcePolicy` in `target/cmd/license-checker/main.go` and update `run`: preflight after help/version; scan log then custom format load then prepare before `resolveGraph`; enforce after `selectRecords` and before callback debug/completion. Use real parser values, policy instance, logger and F-007 outcome; map intentional rejection and categorized fatal failure to status 1 at the command boundary.
-- [ ] Command tests exercise the wired `/scan` policy examples: MIT deny selects app after alpha, MIT allow fails at deep, comma warning precedes alpha failure, filtered app with literal comma passes unchanged, and callback/error/first-violation order. Assert exact policy streams, suppressed callbacks and resolver invocation ordering. Assert help/version wins over conflict.
-- [ ] Run `cd target && go test ./...`, build `go build -o <temporary-path>/license-checker ./cmd/license-checker`, then run the built executable with the SPEC conflict example `--failOn MIT --onlyAllow ISC`; assert empty stdout, exact conflict stderr with one LF, status 1 and no scan. Run help with both flags and assert F-001 help precedence. No source execution.
-- [ ] Once F-009/F-010 are available, verify the SPEC warning/pass and empty-allow complete executable JSON bytes, stderr and status with the realistic fixture; do not add a fake renderer or sink here.
-- Functions: the three named wiring blocks and updated `run`, calling WP3–WP5 and existing stages. Tests: **TC-001–TC-009** as available with historical replay blocker above, plus all SPEC controlled scenarios.
-
-Depends: WP3, WP4, WP5
+- [ ] Extend `target/cmd/license-checker/main.go` `run`: call `policy.Prepare(options.FailOn, options.OnlyAllow)` immediately after layout and before resolver I/O; after `Select`, call `Lists.Check` before `selection.Deliver`. For refusal or fatal, write the exact LF-terminated diagnostic to stderr, exit 1, and skip delivery and sinks; preserve earlier debug/warning writes. On pass deliver the original pair once. Retain the existing typed command-test seam; no fake report or fixture flag.
+- [ ] Build and run the target executable on SPEC's realistic fixture with `--no-color --json --relativeLicensePath --customPath /audit/layout.json --failOn ISC` (adapt absolute fixture paths in test setup): assert empty stdout, `Found license defined by the --failOn flag: "ISC". Exiting.\n` on stderr and exit 1. Also run `--onlyAllow ISC` and numeric `i@1.0.0` variant with `--onlyAllow MIT`, asserting exact SPEC stderr/status, no callback or output file. Use the same `run` wiring to verify passing identity and empty policy; successful report bytes await F-007.
+- Functions depended on: WP03 `Prepare`, WP05 `Check`, F-001 `Parse`/`Dispatch`, F-002 `Apply`, F-004 resolver/assembler and F-005 `Select`/`Deliver`. Source tests: TC-001–002 executable with assertion-preserving fixtures; TC-003–008 at the cooperating callback seam, respecting historical stubbed-exit assertions without changing real termination.
+Depends: WP03, WP05
 
 ## Validation and Gates
 
-- [ ] Cover FR-001–FR-007, exact diagnostics and all controlled examples; verify only selected records can violate policy, no callback/report follows rejection, and successful pass-through preserves the whole table and callback error.
-- [ ] Maintain clear distinction between synthetic source-test predicates and unavailable historic replay; never run the source or generate source goldens.
-- [x] `/memory/constitution.md` and `.specify/extensions.yml` are absent; no plan hooks. Predecessor repository checks found no applicable setup or agent-context update scripts.
-- [x] Post-design gate: SPEC and architecture define the internal data and interfaces, so no additional design artifact is needed. Historical replay and final successful report verification remain blocked as stated.
+- [ ] Rebuild TC-001–008 at stated assertion strength using cooperating dependencies and explicitly documented fixture equivalents. Do not equate historical R with the realistic fixture or emulate stubbed `process.exit` as normal production continuation.
+- [ ] Cover every story and ordered rule: duplicate/empty tokens, collision precedence, scalar/array/number, later-token evaluation, color bytes, restrictions, first record, empty map, callback error identity and earlier warnings; assert no logging/delivery on refusal or fatal.
+- [ ] Check complete failure streams, exit status and absence of sink creation; preserve F-001 early exits and test preparation ordering before resolver I/O.
+- [ ] From `target/`, run `go test ./...`, `go test -race ./...`, `go build ./cmd/license-checker`, then the built target executable examples in WP06. No source-system execution or parity capture.
+- [x] Workflow recheck: no `.specify/extensions.yml` or `/memory/constitution.md` found; dependency plans report no repository setup or agent-context update scripts. No hooks to surface. Existing artifacts supply the necessary contracts; no additional design artifact is needed. No `TASKS.md` or target code created.

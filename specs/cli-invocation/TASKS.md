@@ -1,329 +1,427 @@
-# Implementation Tasks: CLI Invocation, Help and Version
+# Implementation Tasks: CLI invocation and argument parsing
 
-**Date**: 2026-12-27 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
-**Scope**: Full F-001, including real traversal of installed dependencies and report continuation for the realistic fixture. Later use cases extend this implementation. No fabricated scanner, hard-coded success, source execution, or claim of historical fixture parity.
+**Date**: 2026-12-28 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
+**Scope**: Full F-001; normal scan output and TC-001's scan status remain at the F-007 integration gate.
 
 ## Task Summary
 
 | Metric | Count |
 |---|---:|
-| Total tasks | 42 |
+| Total tasks | 69 |
 | Phase 1 (Setup) | 1 |
-| Phase 2 (Foundation) | 0 |
-| Story phases | 37 tasks |
-| Validation | 0 |
-| Final wiring and executable validation | 4 |
-| Parallel opportunities | 2 |
-| MVP scope (P1 stories) | 2 story tasks, plus dependencies and final wiring |
+| Phase 2 (Foundation) | 28 |
+| Story phases | 34 |
+| Validation | 1 |
+| Polish / cross-cutting | 5 |
+| Parallel opportunities | 4 |
+| MVP scope (P1 stories) | 5 |
 
-## Task Format Rules
-
-Each numbered task includes a test file, concrete input and expected output, dependency and acceptance. Expected help bytes are the entire independent SPEC Complete output example followed by exactly `\n \n\n`. Checked boxes below reflect existing code and tests verified with `go test ./...`; new or materially expanded behavior remains unchecked.
+Every task is test-first. Tasks are renumbered sequentially; the historical mapping below preserves BUILD.md evidence and prior checkboxes. New unchecked tasks require Builder verification. The final two tasks are executable composition and process verification; the latter also performs the build/test gates.
 
 ## Phase 1 — Setup
 
-- [x] T001 Implement `func TestModule(t *testing.T)` in `target/cmd/license-checker/main_test.go` for the existing `target/go.mod`.
+- [x] T001 Create module `theseus/license-checker` in `target/go.mod`.
   Depends: none
-  Test: `func TestModule(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `go list -m` from `target/` → `theseus/license-checker\n`, exit 0.
-  Acceptance: PLAN WP4; ARCHITECTURE §2–3.
+  Test: from `target/`, `go list -m` → `theseus/license-checker` and exit 0; this requires no later package.
+  Acceptance: PLAN technical context and architecture §3.
 
 ## Phase 2 — Foundation
 
-No separate shared foundation package is assigned to F-001.
-
-## Phase 3 — Story: Discover usage (Priority: P1)
-
-- [x] T002 [US1] Implement `func TestHelpText(t *testing.T)` in `target/cmd/license-checker/main_test.go` for `helpText` in `target/cmd/license-checker/main.go`.
+- [x] T002 Define `type Value` and implement `func Undefined() Value` in `target/internal/jsvalue/value.go`.
   Depends: T001
-  Test: `func TestHelpText(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `helpText` → the complete independent SPEC help bytes, including final `\n \n\n`.
-  Acceptance: PLAN WP1; SPEC US1 and Output Contract.
+  Test: `target/internal/jsvalue/value_test.go`: `Undefined()` → kind UndefinedKind.
+  Acceptance: WP01; architecture §3.
 
-- [x] T003 [US1] Implement `func literalEarlyFlags(args []string) (help, version bool)` in `target/cmd/license-checker/main.go`.
-  Depends: T001
-  Test: `func TestLiteralEarlyFlags(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `["--start","/scan","--help"]` → `(true,false)`; `["ignored","-h"]` → `(true,false)`; `["--version"]` and `["-v"]` → `(false,true)`; `["--help","--version"]` and `["-v","-h"]` → `(true,true)`; `[]` → `(false,false)`.
-  Acceptance: PLAN WP2; SPEC US1 and US3 scenario 2. F-002 owns complete parser semantics.
+- [x] T003 Implement `func Null() Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `Null()` → kind NullKind.
+  Acceptance: WP01; original BUILD.md T002.
 
-## Phase 4 — Story: Identify version (Priority: P2)
+- [x] T004 Implement `func Bool(v bool) Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `Bool(false)` → BooleanKind and false.
+  Acceptance: WP01; original BUILD.md T002.
 
-- [x] T004 [US2] Implement `func TestVersionText(t *testing.T)` in `target/cmd/license-checker/main_test.go` for `versionText` in `target/cmd/license-checker/main.go`.
-  Depends: T001
-  Test: `func TestVersionText(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `versionText` → `25.0.1\n`.
-  Acceptance: PLAN WP1; SPEC US2.
+- [x] T005 Implement `func Number(v float64) Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `Number(2)` → NumberKind and 2.
+  Acceptance: WP01; original BUILD.md T002.
 
-- [x] T005 [US2] Implement `func earlyExit(help, version bool, stderr io.Writer) (bool, int)` in `target/cmd/license-checker/main.go`.
-  Depends: T002, T004
-  Test: `func TestEarlyExit(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `(true,true)` and `(true,false)` → `(true,0)`, complete SPEC help bytes; `(false,true)` → `(true,1)`, `25.0.1\n`; `(false,false)` → `(false,0)`, empty stderr.
-  Acceptance: PLAN WP3; SPEC FR-002–003.
+- [x] T006 Implement `func String(v string) Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `String("false")` → StringKind and `"false"`.
+  Acceptance: WP01; original BUILD.md T002.
 
-## Phase 5 — Story: Invoke the scanner (Priority: P3)
+- [x] T007 Implement `func Array(v []Value) Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `Array(nil)` → ArrayKind with nil array.
+  Acceptance: WP01; original BUILD.md T002.
 
-T006–T013 record the existing initial implementation, not completion of dependency scanning. T014–T029 replace its root-only path with actual file-derived graph, records, selection and report processing. Later use cases extend the covered behaviors.
+- [x] T008 Implement `func ObjectValue(v *Object) Value` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: `ObjectValue(nil)` → ObjectKind with nil object.
+  Acceptance: WP01; original BUILD.md T002.
 
-- [x] T006 [US3] Implement `func decodeRootManifest(data []byte) (RootManifest, error)` and its `RootManifest` data type in `target/internal/npmgraph/manifest.go`.
-  Depends: T001
-  Test: `func TestDecodeRootManifest(t *testing.T)` in `target/internal/npmgraph/manifest_test.go`: `{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}` → name `fixture`, version `1.0.0`, license `MIT`, empty dependencies, nil error; `{` → non-nil parse error.
-  Acceptance: PLAN WP4 target-only fixture; installed-graph SPEC FR-007; ARCHITECTURE assigns manifest reading to `internal/npmgraph`. This initial decoder is extended by F-005.
+- [x] T009 Implement `func NewObject() *Object` in `target/internal/jsvalue/object.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/object_test.go`: `NewObject()` → non-nil object with zero entries and no hidden properties.
+  Acceptance: WP01; architecture §3. Historical evidence: BUILD.md T003–T006.
 
-- [x] T007 [US3] Implement `func ReadRootManifest(dir string) (RootManifest, error)` in `target/internal/npmgraph/manifest.go`.
-  Depends: T006
-  Test: `func TestReadRootManifest(t *testing.T)` in `target/internal/npmgraph/manifest_test.go`: temporary `package.json` containing the T006 fixture → its exact decoded fields and nil error; absent `package.json` → non-nil error.
-  Acceptance: SPEC FR-004; PLAN WP4 target-only fixture; read the actual file and propagate errors.
-
-- [x] T008 [US3] Implement `func RootRecord(m npmgraph.RootManifest, path string) Record` and its `Record` data type in `target/internal/records/root.go`.
-  Depends: T006
-  Test: `func TestRootRecord(t *testing.T)` in `target/internal/records/root_test.go`: manifest `{name:"fixture",version:"1.0.0",license:"MIT"}`, path `/scan` → ID `fixture@1.0.0`, ordered fields `licenses:"MIT"`, `path:"/scan"`.
-  Acceptance: package-records SPEC field-order contract and root path rule; ARCHITECTURE `internal/records`.
-
-- [x] T009 [US3] Implement `func SelectRoot(r records.Record) records.Record` in `target/internal/selection/root.go`.
-  Depends: T008
-  Test: `func TestSelectRoot(t *testing.T)` in `target/internal/selection/root_test.go`: ID `fixture@1.0.0` with `licenses:"MIT", path:"/scan"` → identical ID and fields.
-  Acceptance: record-selection SPEC normalization boundary; ARCHITECTURE `internal/selection`. This is the actual selection operation for the stated unfiltered record, not a stand-in for other options.
-
-- [x] T010 [US3] Implement `func RenderRoot(r records.Record) string` in `target/internal/report/tree.go`, using the existing `Tree` traversal.
+- [x] T010 Implement `func (o *Object) Set(key string, value Value)` in `target/internal/jsvalue/object.go`.
   Depends: T009
-  Test: `func TestRenderRoot(t *testing.T)` in `target/internal/report/tree_test.go`: ID `fixture@1.0.0`, fields `licenses:"MIT", path:"/scan"` → `└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: /scan\n`; the tree string itself has no extra console LF.
-  Acceptance: report-rendering SPEC FR-003, single-record case. Existing `Tree` is the treeify 1.1.0 port; T027 connects it to multiple records.
+  Test: `target/internal/jsvalue/object_test.go`: set `a=1`, `b=2`, `a=3` → `a=3,b=2`, original slots retained.
+  Acceptance: WP01; architecture §3; split from original T003, recorded in BUILD.md.
 
-- [x] T011 [US3] Implement `func DeliverRoot(w io.Writer, report string) error` in `target/internal/delivery/stdout.go`.
+- [x] T011 Implement `func (o *Object) Get(key string) (Value, bool)` in `target/internal/jsvalue/object.go`.
   Depends: T010
-  Test: `func TestDeliverRoot(t *testing.T)` in `target/internal/delivery/stdout_test.go`: input `└─ foo\n   └─ licenses: MIT\n` → writer bytes `└─ foo\n   └─ licenses: MIT\n\n`, nil error; a writer returning `io.ErrClosedPipe` → `io.ErrClosedPipe`.
-  Acceptance: output-delivery SPEC stdout console newline; report-rendering SPEC FR-003.
+  Test: `target/internal/jsvalue/object_test.go`: object `{a:false}`, get `a` → `(false,true)`; get `b` → `(undefined,false)`.
+  Acceptance: WP01.
 
-- [x] T012 [US3] Implement `func runNormal(cwd string, stdout, stderr io.Writer) int` in `target/cmd/license-checker/normal.go`, connecting actual root-file read, projection, selection, tree rendering and delivery for the no-argument fixture.
-  Depends: T007, T008, T009, T010, T011
-  Test: `func TestRunNormal(t *testing.T)` in `target/cmd/license-checker/normal_test.go`: temporary cwd with `package.json` exactly `{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}` and empty `node_modules` → exit 0, stderr `""`, stdout `└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: <cwd>\n\n` with `<cwd>` replaced by the actual temporary directory.
-  Acceptance: SPEC FR-004, TC-001 status predicate; PLAN WP4 target-only fixture. Read actual cwd and files and use computed values; the full scanner is extended by later owners.
+- [x] T012 Implement `func (o *Object) Delete(key string)` in `target/internal/jsvalue/object.go`.
+  Depends: T010
+  Test: `target/internal/jsvalue/object_test.go`: `{a:1,b:2}`, delete `a`, set `a=3` → keys `b,a`.
+  Acceptance: architecture §3.
 
-- [x] T013 [US3] Extend `func run(args []string, stdout, stderr io.Writer) int` in `target/cmd/license-checker/main.go` to call the real T012 normal continuation after `earlyExit`.
-  Depends: T003, T005, T012
-  Test: `func TestRun(t *testing.T)` in `target/cmd/license-checker/main_test.go`: `["--help","--version","--failOn","MIT","--onlyAllow","ISC"]` → status 0, stdout `""`, stderr complete SPEC help; `["--version","--failOn","MIT","--onlyAllow","ISC"]` → status 1, stdout `""`, stderr `25.0.1\n`; no args with the T012 cwd fixture → status 0 and T012's complete output. `--out <absent-path> --help` leaves that path absent.
-  Acceptance: PLAN WP4; SPEC FR-001–004; no reads or downstream operations before early exits. Adapt the existing tested guard code rather than recreating it.
+- [x] T013 Implement `func (o *Object) Keys() []string` in `target/internal/jsvalue/object.go`.
+  Depends: T010, T012
+  Test: `target/internal/jsvalue/object_test.go`: insertion `b,10,2,a` → keys `2,10,b,a`.
+  Acceptance: WP01; architecture §3.
 
-## Phase 6 — Story: Installed dependencies and report continuation (Priority: P3)
+- [x] T014 Implement `func Truthy(v Value) bool` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: undefined, null, false, 0 and `""` → false; `"false"` and empty array → true.
+  Acceptance: WP01; FR-004/006.
 
-- [x] T014 [US3] Extend `func decodeRootManifest(data []byte) (RootManifest, error)` in `target/internal/npmgraph/manifest.go` to retain the realistic fixture's license objects and arrays, dev/optional dependencies and arbitrary fields.
-  Depends: T006
-  Test: `target/internal/npmgraph/manifest_test.go`: `{"name":"deep","version":"1.0.0","license":{"name":"BSD-3-Clause"}}` → name `deep`, version `1.0.0`, license object name `BSD-3-Clause`; beta fixture JSON → three ordered license entries BSD-3-Clause, Public Domain, MIT.
-  Acceptance: installed-graph SPEC FR-007; package-records SPEC realistic extraction.
+- [x] T015 Implement `func ToString(v Value) string` in `target/internal/jsvalue/value.go`.
+  Depends: T002
+  Test: `target/internal/jsvalue/value_test.go`: false → `"false"`; null → `"null"`; `[1,2]` → `"1,2"`.
+  Acceptance: WP01; FR-003 path coercion.
 
-- [x] T015 [US3] Implement `func InstalledNames(dir string) ([]string, error)` in `target/internal/npmgraph/list.go`.
-  Depends: T007
-  Test: `target/internal/npmgraph/list_test.go`: `node_modules` with directories `b`, `a` → `["a","b"]`; empty `node_modules` → `[]`; absent `node_modules` → `[]`.
-  Acceptance: installed-graph SPEC FR-008; installed but undeclared packages are not skipped.
-
-- [x] T016 [US3] Implement `func ResolveInstalled(start, name string) (string, bool)` in `target/internal/npmgraph/resolve.go`.
-  Depends: T015
-  Test: `target/internal/npmgraph/resolve_test.go`: with `/scan/node_modules/shared` present and `/scan/node_modules/alpha/node_modules/shared` absent, `("/scan/node_modules/alpha","shared")` → `("/scan/node_modules/shared",true)`; missing `ghost` → `("",false)`.
-  Acceptance: installed-graph SPEC US1 scenario 2 and US1 scenario 1.
-
-- [x] T017 [US3] Implement `func ReadNode(dir string) (*Node, error)` and `Node` data in `target/internal/npmgraph/node.go`.
-  Depends: T014, T015
-  Test: `target/internal/npmgraph/node_test.go`: real `/scan/node_modules/deep/package.json` with `{"name":"deep","version":"1.0.0","license":{"name":"BSD-3-Clause"}}` and no children → node ID `deep@1.0.0`, matching physical path, empty children, nil error.
-  Acceptance: installed-graph SPEC FR-003, FR-007; read actual files.
-
-- [x] T018 [US3] Implement `func ResolveGraph(root string) (*Node, error)` in `target/internal/npmgraph/graph.go` by recursively visiting installed directories, resolving declared edges and retaining node identity.
-  Depends: T016, T017
-  Test: `target/internal/npmgraph/graph_test.go`: ANALYSIS realistic fixture → sorted IDs `alpha@1.0.0, app@1.0.0, beta@1.0.0, deep@1.0.0, devtool@1.0.0, gamma@1.0.0, kappa@1.0.0, letter@1.0.0, local@1.0.0, mono@1.0.0, shared@1.0.0, spare@1.0.0, theta@1.0.0`; alpha self-edge points to the same alpha node, `shared` is hoisted and `unmet` has no installed node.
-  Acceptance: installed-graph SPEC US1 scenarios 1–2 only. The complete `/scan` graph contract is not established by this test: normalized fields, peers, ranges and completion order remain covered by T033–T040. See BUILD.md residual risks.
-
-- [x] T019 [US3] Implement `func Declaration(m npmgraph.RootManifest) any` in `target/internal/records/license.go`.
-  Depends: T014
-  Test: `target/internal/records/license_test.go`: `license:"MIT OR ISC", licenses:["BSD-3-Clause"]` → `"MIT OR ISC"`; `license:{name:"BSD-3-Clause"}` → `"BSD-3-Clause"`; beta fixture licenses → `["BSD-3-Clause","Public Domain","MIT"]`.
-  Acceptance: package-records SPEC US1 scenario 2 and realistic extraction table.
-
-- [x] T020 [US3] Implement `func CandidateNames(names []string) []string` in `target/internal/license/candidates.go`.
+- [x] T016 Implement `func HasFlag(argv []string, name string) bool` by porting has-flag 3.0.0 `index.js` in `target/internal/termstyle/flags.go`.
   Depends: T001
-  Test: `target/internal/license/candidates_test.go`: `["COPYING","LICENSE"]` → `["LICENSE","COPYING"]`; `["README.md","package.json"]` → `["README.md"]`.
-  Acceptance: license-classification SPEC candidate selection; ARCHITECTURE F-004 binding.
+  Test: `target/internal/termstyle/flags_test.go`: `["node","app","---","--color"]`, `color` → true; `["node","app","--","--color"]` → false.
+  Acceptance: WP02; FR-010.
 
-- [x] T021 [US3] Implement `func ClassifyEvidence(text string) string` in `target/internal/license/classifier.go`, using the ordered classifier table in the license-classification SPEC.
+- [x] T017 Implement `func ForceColor(argv []string, env map[string]string) *bool` by porting supports-color 5.5.0 force selection in `target/internal/termstyle/flags.go`.
+  Depends: T016
+  Test: `target/internal/termstyle/flags_test.go`: `--no-color --color=256`, no env → false; `--color`, `FORCE_COLOR=0abc` → false; `FORCE_COLOR=false` → true; absent inputs → nil.
+  Acceptance: WP02; FR-010.
+
+- [x] T018 Implement `func Level(argv []string, env map[string]string, tty bool) int` by porting supports-color 5.5.0 ordered POSIX capability branches in `target/internal/termstyle/capability.go`.
+  Depends: T016, T017
+  Test: `target/internal/termstyle/capability_test.go`: piped `TERM=xterm-256color` → 0; TTY same env → 2; piped `--color=256` → 2; TTY `CI="" CIRCLECI=""` → 1; forced old `TEAMCITY_VERSION=8.0` → 0.
+  Acceptance: WP03; SPEC capability rows 1–14.
+
+- [x] T019 Implement `func Capability(level int) Value` in `target/internal/termstyle/capability.go`.
+  Depends: T002, T010
+  Test: `target/internal/termstyle/capability_test.go`: 0 → false; 2 → ordered `{level:2,hasBasic:true,has256:true,has16m:false}`.
+  Acceptance: WP03; FR-010.
+
+- [x] T020 Implement `func NewState(argv []string, env map[string]string, stdoutTTY, stderrTTY bool) State` in `target/internal/termstyle/state.go`, porting Chalk 2.4.2 initialization.
+  Depends: T018, T019
+  Test: `target/internal/termstyle/state_test.go`: no flags, `TERM=xterm-256color`, stdout piped/stderr TTY → stdout false/disabled, stderr level 2/enabled.
+  Acceptance: WP03; FR-010.
+
+- [x] T021 Implement `func (s State) Wrap(style, text string) string` by porting reached Chalk 2.4.2 and ansi-styles 3.2.1 open/close/reopen behavior in `target/internal/termstyle/style.go`.
   Depends: T020
-  Test: `target/internal/license/classifier_test.go`: `Apache License\n\nAutomatic detection.\n` → `Apache*`; `Permission is hereby granted, free of charge, to any\n` → `MIT*`; `The ISC License\n` → `ISC*`.
-  Acceptance: license-classification SPEC and package-records realistic kappa, local, theta. Use the specified classifier table rather than fixture-specific checks.
+  Test: `target/internal/termstyle/style_test.go`: disabled bold `"x"` → `"x"`; enabled bold `"x"` → `"\x1b[1mx\x1b[22m"`; embedded close reopens.
+  Acceptance: WP03; architecture dependency decisions.
 
-- [x] T022 [US3] Implement `func Evidence(dir string) EvidenceResult` in `target/internal/records/evidence.go`.
-  Depends: T020, T021
-  Test: `target/internal/records/evidence_test.go`: theta directory with `LICENSE` as a directory and `COPYING` containing `The ISC License\n` → license `ISC*`, no licenseFile; local with regular `LICENSE` containing `Permission is hereby granted, free of charge, to any\n` → license `MIT*`, licenseFile `<dir>/LICENSE`.
-  Acceptance: package-records SPEC US2 scenario 3 and realistic local record.
+- [x] T022 Implement `func Abbreviations(names []string) map[string]string` by porting abbrev 1.1.1 `abbrev.js` in `target/internal/cli/lookup.go`.
+  Depends: T001
+  Test: `target/internal/cli/lookup_test.go`: names `summary,start` → `summ` maps to `summary`, `s` has no mapping, exact `start` maps to itself.
+  Acceptance: WP04; FR-003.
 
-- [x] T023 [US3] Implement `func ProjectNode(n *npmgraph.Node) Record` in `target/internal/records/project.go`.
-  Depends: T018, T019, T022
-  Test: `target/internal/records/project_test.go`: app node from realistic `/scan` → ID `app@1.0.0`, license `MIT`, path `/scan`; theta → ID `theta@1.0.0`, license `ISC*`, no licenseFile; gamma → private field `true`.
-  Acceptance: package-records SPEC realistic extraction and field order; use node values, not path or package-name special cases.
-
-- [x] T024 [US3] Implement `func ExtractGraph(root *npmgraph.Node) []Record` in `target/internal/records/extract.go`.
-  Depends: T023
-  Test: `target/internal/records/extract_test.go`: realistic `/scan` graph → exactly the 13 IDs of T018, each once despite alpha's cycle and shared node; app license `MIT`, theta license `ISC*`.
-  Acceptance: package-records SPEC FR-001 and installed-graph SPEC US1; preserve graph identity.
-
-- [x] T025 [US3] Implement `func NormalizeRecord(r records.Record) records.Record` in `target/internal/selection/normalize.go`.
-  Depends: T023
-  Test: `target/internal/selection/normalize_test.go`: gamma with `private:true, licenses:"Apache-2.0"` → `private:true, licenses:"UNLICENSED"`; mono with null license → `"UNKNOWN"`; app with `"MIT"` → `"MIT"`.
-  Acceptance: record-selection SPEC realistic post-selection map.
-
-- [x] T026 [US3] Implement `func SelectRecords(rs []records.Record) []records.Record` in `target/internal/selection/select.go`.
-  Depends: T024, T025
-  Test: `target/internal/selection/select_test.go`: records `[theta@1.0.0, app@1.0.0]` → `[app@1.0.0, theta@1.0.0]` with their normalized fields; empty input → `[]`.
-  Acceptance: record-selection SPEC sorting and normalization; replace the single-record `SelectRoot` continuation.
-
-- [x] T027 [US3] Implement `func RenderRecords(rs []records.Record) (string, error)` in `target/internal/report/tree.go` using the existing `Tree` port of treeify 1.1.0.
-  Depends: T010, T026
-  Test: `target/internal/report/tree_test.go`: two records `a` with `licenses:MIT` and `b` with `licenses:ISC` → `├─ a\n│  └─ licenses: MIT\n└─ b\n   └─ licenses: ISC\n`.
-  Acceptance: report-rendering SPEC FR-003; propagate tree errors instead of discarding them.
-
-- [x] T028 [US3] Implement `func parseStart(args []string, cwd string) string` in `target/cmd/license-checker/normal.go`.
-  Depends: T003
-  Test: `target/cmd/license-checker/normal_test.go`: `([], "/scan")` → `"/scan"`; `(["--start","/other"],"/scan")` → `"/other"`.
-  Acceptance: installed-graph SPEC realistic invocation; F-002 owns replacement with complete parser.
-
-- [x] T029 [US3] Extend `func runNormal(cwd string, stdout, stderr io.Writer) int` in `target/cmd/license-checker/normal.go` to use `ResolveGraph`, `ExtractGraph`, `SelectRecords`, `RenderRecords` and `DeliverRoot` in that order.
-  Depends: T018, T024, T026, T027, T011, T028
-  Test: `target/cmd/license-checker/normal_test.go`: real temporary fixture root `fixture@1.0.0` and installed child `child@1.0.0` with licenses MIT and ISC → status 0, stderr `""`, stdout `├─ child@1.0.0\n│  ├─ licenses: ISC\n│  └─ path: <cwd>/node_modules/child\n└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: <cwd>\n\n` with actual cwd substituted.
-  Acceptance: SPEC FR-004 and installed-graph SPEC US1; no root-only success substitute.
-
-- [x] T030 [US3] Extend `func run(args []string, stdout, stderr io.Writer) int` in `target/cmd/license-checker/main.go` to pass `parseStart(args, cwd)` to the graph-backed `runNormal` after the early guards.
-  Depends: T013, T028, T029
-  Test: `target/cmd/license-checker/main_test.go`: `["--version","--start","/missing"]` → stdout `""`, stderr `25.0.1\n`, status 1; `["--start",<real fixture directory>]` → status 0 and the actual graph-derived report for that directory.
-  Acceptance: SPEC FR-002–004; help and version still precede all scans.
-
-## Phase 7 — Validation
-
-Function-level validation is included above; the last task performs process-level validation.
-
-## Phase 8 — Final executable wiring and validation
-
-- [x] T031 Wire `func main()` in `target/cmd/license-checker/main.go` to the extended `run` and process streams.
-  Depends: T030
-  Test: `func TestMainWiring(t *testing.T)` in `target/cmd/license-checker/main_test.go`: built executable with `--version` → stdout `""`, stderr `25.0.1\n`, exit 1; with no arguments in the T012 fixture → exit 0.
-  Acceptance: PLAN WP4; ARCHITECTURE composition root; `main` alone calls `os.Exit`.
-
-- [x] T032 Extend `func TestExecutableInvocation(t *testing.T)` in `target/cmd/license-checker/main_test.go`, retaining the existing early-exit and no-argument tests and running a realistic scan.
-  Depends: T031
-  Test: Build `go build -o <temp>/license-checker ./cmd/license-checker`. Construct all real files and directories in ANALYSIS § Realistic fixture; `--start <temp-scan> --help` → stdout `""`, complete SPEC help bytes on stderr, exit 0; `--start <temp-scan> --version` → stdout `""`, stderr `25.0.1\n`, exit 1; aliases and help precedence have the same respective tuples. Separately set cwd to a temporary directory with `package.json` exactly `{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}` and an empty `node_modules`; no args → stdout `└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: <cwd>\n\n` with actual cwd substituted, stderr `""`, exit 0. `go test ./...` from `target/` → exit 0.
-  Test: Additionally construct the complete ANALYSIS realistic fixture as real files and run with cwd `<temp-scan>` and no arguments → exit 0, stderr `""`; stdout contains each of the 13 T018 IDs exactly once in T026 sorted order, including alpha, app, beta, deep, devtool, gamma, kappa, letter, local, mono, shared, spare and theta, and contains `licenses: UNLICENSED` for gamma and `licenses: ISC*` for theta. Compare complete stdout against independently reconstructed default tree only if its full contract is available; these assertions do not claim byte-exact default tree parity.
-  Acceptance: SPEC US1–US3, SC-001; TC-001's status predicate is tested on PLAN WP4's reproducible target-only fixture, not represented as the historical installed graph. No source CLI runs or generated source goldens.
-
-## Phase 9 — Story: Complete realistic scan continuation (Priority: P3)
-
-T018 remains checked for its narrower tested ID and reference behavior; it is not evidence for the complete graph contract. T001–T042 are checked in the current checklist.
-
-- [x] T033 [US3] Implement `func NormalizePerson(value any) Person` in `target/internal/npmgraph/person.go`.
-  Depends: T014
-  Test: `target/internal/npmgraph/person_test.go`: `A. Dev <a@example.org> (https://author.example)` → `{name:"A. Dev",email:"a@example.org",url:"https://author.example"}`; empty string → empty person.
-  Acceptance: installed-graph SPEC realistic `@alpha` normalized author; port the reached person-normalization behavior from indexed `normalize-package-data` 2.5.0.
-
-- [x] T034 [US3] Implement `func NormalizeRepository(value any) string` in `target/internal/npmgraph/repository.go`.
-  Depends: T014
-  Test: `target/internal/npmgraph/repository_test.go`: `{type:"git",url:"https://code.example/alpha.git"}` → `https://code.example/alpha`; `git+https://github.com/isaacs/abbrev-js.git` → `https://github.com/isaacs/abbrev-js`.
-  Acceptance: package-records SPEC realistic alpha and Source Test Cases abbrev example; use indexed `normalize-package-data` 2.5.0 and `hosted-git-info` 2.8.9 reached behavior.
-
-- [x] T035 [US3] Implement `func NoticeFile(dir string) string` in `target/internal/records/notice.go`.
+- [x] T023 Implement `func ResolveShorthand(token string, known []string) []string` in `target/internal/cli/lookup.go`, porting nopt 4.0.3 shorthand resolution.
   Depends: T022
-  Test: `target/internal/records/notice_test.go`: real `/scan/node_modules/alpha/NOTICE.txt` containing `Alpha notices\n` → `/scan/node_modules/alpha/NOTICE.txt`; directory with no notice → `""`.
-  Acceptance: package-records SPEC realistic alpha `noticeFile` and final-regular-notice rule.
+  Test: `target/internal/cli/lookup_test.go`: `-vh` → `["--version","--help"]`; `--summ` → nil; exact `--summary` → nil. The outer parser, tested in T033, separately resolves `--summ` to `summary:true`.
+  Acceptance: WP04; FR-002/003; BUILD.md T016 indexed nopt evidence.
 
-- [x] T036 [US3] Extend `func ProjectNode(n *npmgraph.Node) Record` in `target/internal/records/project.go` to project normalized repository, author publisher/email/url and notice in the specified field order.
-  Depends: T023, T033, T034, T035
-  Test: `target/internal/records/project_test.go`: realistic alpha → ordered fields `licenses:"MIT OR ISC", repository:"https://code.example/alpha", url:"https://author.example", publisher:"A. Dev", email:"a@example.org", path:"/scan/node_modules/alpha", licenseFile:"/scan/node_modules/alpha/LICENSE", noticeFile:"/scan/node_modules/alpha/NOTICE.txt"`; realistic beta → `licenses:["BSD-3-Clause","Public Domain","MIT"], url:"https://beta.example", path:"/scan/node_modules/beta"`.
-  Acceptance: package-records SPEC own-key insertion schedule, realistic fixture and default format; derive fields from input, not package IDs.
+- [x] T024 Implement `func NewHome(provider func() string) *Home` in `target/internal/cli/home.go`.
+  Depends: T001
+  Test: `target/internal/cli/home_test.go`: `NewHome(provider)` → non-nil Home; provider has not been called.
+  Acceptance: WP04; original BUILD.md T017.
 
-- [x] T037 [US3] Implement `func ApplyPeerRequirements(node *Node)` in `target/internal/npmgraph/peers.go`.
-  Depends: T018
-  Test: `target/internal/npmgraph/peers_test.go`: `/graph` client with peer `absent:"^1.0.0"` and no ancestor providing it → local dependencies and `_dependencies` each contain `absent:"^1.0.0"`; a peer satisfied by an ancestor does not create a local edge.
-  Acceptance: installed-graph SPEC algorithm step 7 and `/graph` node C; port reached `read-installed` 4.0.3 peer logic.
+- [x] T025 Implement `func (h *Home) Get() string` in `target/internal/cli/home.go`, porting osenv 0.1.5 and indexed os-homedir POSIX home branches; its unversioned os-homedir version is the indexed version.
+  Depends: T024
+  Test: `target/internal/cli/home_test.go`: injected home `/home/a`, then provider changes to `/home/b` → both calls return `/home/a`.
+  Acceptance: WP04; FR-003.
 
-- [x] T038 [US3] Implement `func RangeSatisfied(version, requirement string) bool` in `target/internal/npmgraph/semver.go`, porting reached loose `semver` 5.7.3 range behavior.
-  Depends: T018
-  Test: `target/internal/npmgraph/semver_test.go`: `("2.0.0","^1.0.0")` → `false`; `("1.0.0","^1.0.0")` → `true`.
-  Acceptance: installed-graph SPEC `/graph` node V and ARCHITECTURE semver 5.7.3 decision.
+- [x] T026 Implement `func ResolvePath(value, cwd, home string) string` in `target/internal/cli/home.go`.
+  Depends: T001
+  Test: `target/internal/cli/home_test.go`: `("./report","/audit/desk","/home/a")` → `/audit/desk/report`; `("~/x","/audit/desk","/home/a")` → `/home/a/x`; `("false","/audit/desk","/home/a")` → `/audit/desk/false`.
+  Acceptance: WP04; FR-003.
 
-- [x] T039 [US3] Implement `func CollectCompletions(launched []string, completed <-chan Completion) []Completion` in `target/internal/npmgraph/scheduler.go`, preserving completion arrival order instead of launch order.
-  Depends: T018
-  Test: `target/internal/npmgraph/scheduler_test.go`: launch `[devtool,shared,spare]`, post completions `[spare,devtool,shared]` → `[spare,devtool,shared]`.
-  Acceptance: installed-graph SPEC FR-010 and ARCHITECTURE §2 FIFO/worker coordination; port reached `read-installed` 4.0.3 / `slide` callback ordering.
+- [x] T027 Implement `func DebugEnabled(env map[string]string) bool` in `target/internal/cli/debug.go`.
+  Depends: T001
+  Test: `target/internal/cli/debug_test.go`: `DEBUG_NOPT=0` → true; `NOPT_DEBUG=false` → true; both empty → false.
+  Acceptance: WP05; FR-009.
 
-- [x] T040 [US3] Extend `func ResolveGraph(root string) (*Node, error)` in `target/internal/npmgraph/graph.go` to incorporate normalized manifest state, peer/range results and the completion coordinator.
-  Depends: T018, T033, T034, T037, T038, T039
-  Test: `target/internal/npmgraph/graph_test.go`: full `/scan` fixture → exact own fields and object references in installed-graph SPEC `@app` and `@alpha` tables, including alpha normalized author, app `_dependencies.devtool:"1.0.0"`, `unmet:"1.0.0"`, and completion-qualified order; `/graph` fixture → `client.dependencies.absent:"^1.0.0"` and `wrong.invalid:true`.
-  Acceptance: installed-graph SPEC FR-010 and `/graph` contract; do not mark complete based on ID set alone.
+- [x] T028 Implement `func Format(args ...jsvalue.Value) string` for the specified JS console inspection and substitutions in `target/internal/console/format.go`.
+  Depends: T002, T013, T015
+  Test: `target/internal/console/format_test.go`: `("arg=%j shRes=%j","--help",null)` → `arg="--help" shRes=null`; `("val=%j",[true])` → `val=[true]`.
+  Acceptance: WP05; SPEC nopt diagnostic calls and selected help baseline.
 
-## Phase 10 — Final executable wiring and byte-exact validation
+- [x] T029 Implement `func (OS) Getwd() (string, error)` and minimal `type OS struct{}` in `target/internal/localfs/os.go` as the WP10 process adapter.
+  Depends: T001
+  Test: `target/internal/localfs/os_test.go`: after setting cwd to a real temporary directory, `OS{}.Getwd()` → that absolute directory and nil error.
+  Acceptance: WP10; architecture §3 and composition root. Extend this adapter only as needed by F-001; later slices own additional filesystem methods.
 
-- [x] T041 Wire `func main()` in `target/cmd/license-checker/main.go` through the existing `run` to the extended graph and record path.
-  Depends: T030, T036, T040
-  Test: `target/cmd/license-checker/main_test.go`: built executable `--version` → stdout `""`, stderr `25.0.1\n`, exit 1; real root plus child fixture from T029 → its complete tree stdout, empty stderr, exit 0.
-  Acceptance: SPEC FR-002–004 and ARCHITECTURE composition root; `main` alone calls `os.Exit`.
+## Phase 3 — Story: Invoke and configure a scan (Priority: P1)
 
-- [x] T042 Extend `func TestExecutableInvocation(t *testing.T)` in `target/cmd/license-checker/main_test.go` to compare complete realistic normal stdout, stderr and status.
-  Depends: T041
-  Test: Build the target executable, construct all ANALYSIS § Realistic fixture files in `<scan>`, set cwd to `<scan>` and invoke with no arguments, color and debug disabled. Expected stdout is exactly the **Default realistic tree** below after replacing every `<scan>` with the actual absolute temp path; stderr `""`; exit 0. Preserve existing exact help/version checks. Run `go test ./...` from `target/` → exit 0.
-  Acceptance: SPEC US3 and FR-004; package-records SPEC projection contract; report-rendering SPEC tree rules and output-delivery stdout LF. The expected bytes are derived from frozen fixture and field rules, not source execution.
+- [x] T030 [US1] Implement `func (c *Console) Error(args ...jsvalue.Value)` in `target/internal/console/console.go`.
+  Depends: T028
+  Test: `target/internal/console/console_test.go`: calls `("arg","--help")`, then `("val=%j",[true])` → stderr `arg --help\nval=[true]\n`, stdout empty.
+  Acceptance: WP05; FR-009.
 
-### Default realistic tree
+- [x] T031 [US1] Implement `func ValidateValue(key string, value jsvalue.Value, kind Kind, context Context) (jsvalue.Value, bool)` by porting nopt 4.0.3 reachable validators in `target/internal/cli/validate.go`.
+  Depends: T015, T024, T026, T030
+  Test: `target/internal/cli/validate_test.go`: boolean `"false"` → false; path false at `/audit/desk` → `/audit/desk/false`; path true → invalid; scalar `"x"` for customFormat → invalid; events follow SPEC validation order.
+  Acceptance: WP06; FR-003/009.
 
-The fenced text represents stdout; it ends with **two** LF bytes after the last line (the report's LF and console LF). No other bytes are present.
+- [x] T032 [US1] Implement `func CleanValues(raw *jsvalue.Object, context Context) *jsvalue.Object` by porting nopt 4.0.3 cleaning in `target/internal/cli/validate.go`.
+  Depends: T011, T012, T013, T031
+  Test: `target/internal/cli/validate_test.go`: `csvComponentPrefix:"  x  ",out:true,customFormat:"x"` → `{csvComponentPrefix:"x"}`; unknown repeated values retain an array; removal and per-key debug events follow SPEC.
+  Acceptance: WP06; FR-003/009.
 
-```text
-├─ alpha@1.0.0
-│  ├─ licenses: MIT OR ISC
-│  ├─ repository: https://code.example/alpha
-│  ├─ url: https://author.example
-│  ├─ publisher: A. Dev
-│  ├─ email: a@example.org
-│  ├─ path: <scan>/node_modules/alpha
-│  ├─ licenseFile: <scan>/node_modules/alpha/LICENSE
-│  └─ noticeFile: <scan>/node_modules/alpha/NOTICE.txt
-├─ app@1.0.0
-│  ├─ licenses: MIT
-│  └─ path: <scan>
-├─ beta@1.0.0
-│  ├─ licenses
-│  │  ├─ 0: BSD-3-Clause
-│  │  ├─ 1: Public Domain
-│  │  └─ 2: MIT
-│  ├─ url: https://beta.example
-│  └─ path: <scan>/node_modules/beta
-├─ deep@1.0.0
-│  ├─ licenses: BSD-3-Clause
-│  └─ path: <scan>/node_modules/alpha/node_modules/deep
-├─ devtool@1.0.0
-│  ├─ licenses: ISC
-│  └─ path: <scan>/node_modules/devtool
-├─ gamma@1.0.0
-│  ├─ licenses: UNLICENSED
-│  ├─ private: true
-│  └─ path: <scan>/node_modules/gamma
-├─ kappa@1.0.0
-│  ├─ licenses: Apache*
-│  ├─ path: <scan>/node_modules/kappa
-│  └─ licenseFile: <scan>/node_modules/kappa/README.md
-├─ letter@1.0.0
-│  ├─ licenses: Custom: MY-LICENSE.md
-│  └─ path: <scan>/node_modules/letter
-├─ local@1.0.0
-│  ├─ licenses: MIT*
-│  ├─ path: <scan>/node_modules/local
-│  └─ licenseFile: <scan>/node_modules/local/LICENSE
-├─ mono@1.0.0
-│  ├─ licenses: UNKNOWN
-│  └─ path: <scan>/node_modules/mono
-├─ shared@1.0.0
-│  ├─ licenses: ISC
-│  └─ path: <scan>/node_modules/shared
-├─ spare@1.0.0
-│  ├─ licenses: Public Domain
-│  └─ path: <scan>/node_modules/spare
-└─ theta@1.0.0
-   ├─ licenses: ISC*
-   └─ path: <scan>/node_modules/theta
-```
+- [x] T033 [US1] Implement `func ParseRaw(inv Invocation) RawResult` by porting nopt 4.0.3 `lib/nopt.js` token loop and ordered diagnostic calls in `target/internal/cli/parse.go`.
+  Depends: T023, T027, T030, T032
+  Test: `target/internal/cli/parse_test.go`: `["node","app","--json=false","--","out"]` → json false and remain `["out"]`; `--summ` → summary true via outer-parser abbreviation; `--NO-json` → json false; `--no-JSON` → unknown JSON false; `-vh` → version/help true; repeated unknowns → array; raw original/cooked/remain and debug event order match SPEC.
+  Acceptance: WP07; FR-001–003/009/011.
+
+- [x] T034 [US1] Implement `func Clean(raw RawResult) Options` in `target/internal/cli/parse.go`.
+  Depends: T033
+  Test: `target/internal/cli/parse_test.go`: raw `--json=false -- out` → clean `{json:false}`, no `argv` or positional key.
+  Acceptance: WP07; FR-001.
+
+## Phase 4 — Story: Request usage or version (Priority: P2)
+
+- [x] T035 [US2] Implement and independently test `func option(o Options, k string) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T011
+  Test: `target/internal/cli/defaults_test.go`: `option({x:true}, "x")` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T036 [US2] Implement and independently test `func optionString(o Options, k string) string` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `optionString({x:"v"}, "x")` → "v".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T037 [US2] Implement and independently test `func Start(o Options) string` in `target/internal/cli/defaults.go`.
+  Depends: T036
+  Test: `target/internal/cli/defaults_test.go`: `Start({start:"/audit/desk"})` → "/audit/desk".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T038 [US2] Implement and independently test `func JSON(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `JSON({json:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T039 [US2] Implement and independently test `func CSV(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `CSV({csv:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T040 [US2] Implement and independently test `func Markdown(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Markdown({markdown:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T041 [US2] Implement and independently test `func Summary(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Summary({summary:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T042 [US2] Implement and independently test `func Production(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Production({production:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T043 [US2] Implement and independently test `func Development(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Development({development:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T044 [US2] Implement and independently test `func UnknownOption(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `UnknownOption({unknown:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T045 [US2] Implement and independently test `func OnlyUnknown(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `OnlyUnknown({onlyunknown:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T046 [US2] Implement and independently test `func RelativeLicensePath(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `RelativeLicensePath({relativeLicensePath:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T047 [US2] Implement and independently test `func ExcludePrivatePackages(o Options) bool` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `ExcludePrivatePackages({excludePrivatePackages:true})` → true.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T048 [US2] Implement and independently test `func Direct(o Options) float64` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Direct({direct:0})` → 0.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T049 [US2] Implement and independently test `func Color(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Color({color:false})` → false.
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T050 [US2] Implement and independently test `func CustomFormat(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `CustomFormat({customFormat:"x"})` → "x".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T051 [US2] Implement and independently test `func CustomPath(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `CustomPath({customPath:"/a"})` → "/a".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T052 [US2] Implement and independently test `func Out(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Out({out:"/a"})` → "/a".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T053 [US2] Implement and independently test `func Files(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Files({files:"/a"})` → "/a".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T054 [US2] Implement and independently test `func Exclude(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Exclude({exclude:"MIT"})` → "MIT".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T055 [US2] Implement and independently test `func FailOn(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `FailOn({failOn:"MIT"})` → "MIT".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T056 [US2] Implement and independently test `func OnlyAllow(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `OnlyAllow({onlyAllow:"ISC"})` → "ISC".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T057 [US2] Implement and independently test `func Packages(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `Packages({packages:"a@1"})` → "a@1".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T058 [US2] Implement and independently test `func ExcludePackages(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `ExcludePackages({excludePackages:"b@1"})` → "b@1".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T059 [US2] Implement and independently test `func CSVComponentPrefix(o Options) jsvalue.Value` in `target/internal/cli/defaults.go`.
+  Depends: T035
+  Test: `target/internal/cli/defaults_test.go`: `CSVComponentPrefix({csvComponentPrefix:"p"})` → "p".
+  Acceptance: WP08; architecture input propagation; existing implementation recorded under original BUILD.md T026.
+
+- [x] T060 [US2] Implement `func Defaults(options Options, cwd string, capability jsvalue.Value) Options` in `target/internal/cli/defaults.go`, including explicit unlimited direct representation.
+  Depends: T014, T019, T034
+  Test: `target/internal/cli/defaults_test.go`: TC-003/004 undefined color → detected capability and start `R`; TC-005 direct undefined → Infinity; TC-006 direct true → 0; TC-007/008/009 JSON/Markdown/CSV → color false and start `R`; TC-010 summary → detected color and start `R`; `{json:true,direct:true}`, cwd `/audit/desk`, capability true → `{json:true,direct:0,color:false,start:"/audit/desk",relativeLicensePath:false}`.
+  Acceptance: WP08; FR-004; TC-003–TC-010.
+
+- [x] T061 [US2] Implement `func HelpText() string` in `target/internal/cli/help.go`.
+  Depends: T001
+  Test: `target/internal/cli/help_test.go`: `HelpText()` → every byte of SPEC Output Contract help, including blank lines and trailing `" \n\n"`.
+  Acceptance: WP09; Story 2 scenario 1.
+
+## Phase 5 — Story: Diagnose conflicting or comma-separated policies (Priority: P3)
+
+- [x] T062 [US3] Implement `func PolicyDiagnostic(options Options) (message string, terminal bool)` in `target/internal/cli/dispatch.go`.
+  Depends: T014, T060
+  Test: `target/internal/cli/dispatch_test.go`: failOn `MIT`, onlyAllow `ISC` → SPEC conflict plus LF, terminal true; TC-002 failOn `MIT,ISC` → exact SPEC warning plus LF, false; onlyAllow `MIT;ISC` → `""`, false; empty values → `""`, false.
+  Acceptance: WP09; Story 3; FR-006.
+
+- [x] T063 [US3] Implement `func Dispatch(options Options, stderr io.Writer) Result` in `target/internal/cli/dispatch.go`.
+  Depends: T030, T060, T061, T062
+  Test: `target/internal/cli/dispatch_test.go`: help+version+conflict → complete help stderr, status 0, terminal; version+conflict → `25.0.1\n`, status 1; conflict alone → exact conflict stderr, status 1; warning → exact warning and unchanged options, nonterminal.
+  Acceptance: WP09; FR-005/006.
+
+## Phase 6 — Validation
+
+- [x] T064 Implement `func Parse(inv Invocation) Options` in `target/internal/cli/parse.go` to compose the actual clean/default boundary and snapshot without altering cached Chalk state.
+  Depends: T020, T034, T060
+  Test: `target/internal/cli/parse_test.go`: SPEC realistic full argv, cwd `/audit/desk`, piped/no env → ordered `{start:"/audit/desk",color:false,json:true,relativeLicensePath:true,customPath:"/audit/layout.json",direct:Infinity}`, stdout/stderr empty and both capabilities false; `--color` with `FORCE_COLOR=0` → parsed true, cached false.
+  Acceptance: WP08/10; Story 1 scenarios 1, 4, 6.
+
+## Phase 7 — Polish & Cross-Cutting
+
+- [x] T065 Implement `func makeRealisticFixture(t *testing.T) string` in `target/cmd/license-checker/main_test.go`, constructing real temporary fixture files from the SPEC realistic invocation.
+  Depends: T064
+  Test: `target/cmd/license-checker/main_test.go`: fixture creation → readable `package.json` and `layout.json` under its returned absolute directory, containing valid JSON; it supplies the working directory and custom-path input to T069 without fabricating a scan report.
+  Acceptance: WP10; SPEC realistic scan parse baseline; BUILD.md T025–T032 executable milestone.
+
+- [x] T066 Repair `func makeRealisticFixture(t *testing.T) string` in `target/cmd/license-checker/main_test.go` to construct the complete 18-file realistic fixture, all bytes exactly as `specs/ANALYSIS.md` § Realistic fixture: root and dependency manifests, d/e/g license and notice/readme files, and sibling `layout.json`, plus the empty `node_modules/e/LICENSE` directory; do not create the missing dependency.
+  Depends: T065
+  Test: `target/cmd/license-checker/main_test.go`: enumerate recursively → exactly the 18 regular file paths and bytes specified in ANALYSIS lines 231–268, `node_modules/e/LICENSE` is a directory, `node_modules/missing` is absent, `desk` and sibling `layout.json` occupy the specified relative layout.
+  Acceptance: SPEC realistic fixture [SA-06]; WP10; fixture repair required independently of earlier minimal-fixture evidence.
+
+- [x] T067 Implement `func run(inv cli.Invocation, stdout, stderr io.Writer) cli.Result` in `target/cmd/license-checker/main.go` to snapshot capability, parse and dispatch; return the real options handoff on continuation, without a fake scan or report.
+  Depends: T063, T064
+  Test: `target/cmd/license-checker/main_test.go`: injected realistic argv → T064 exact options, no output; failOn `MIT,ISC` → exact warning before unchanged handoff; `-vh --failOn MIT --onlyAllow ISC` → complete help stderr, stdout empty, status 0, no handoff.
+  Acceptance: WP10; architecture composition root and F-001 milestone; split from original T031, recorded in BUILD.md.
+
+- [x] T068 Wire `func main()` in `target/cmd/license-checker/main.go` through `localfs.OS`, actual process argv, cwd, home, environment and Darwin per-FD ioctl TTY to `run`; `main` owns exit.
+  Depends: T029, T067
+  Test: `target/cmd/license-checker/main_test.go`: launch binary with `--version` in a temporary cwd → stdout `""`, stderr `25.0.1\n`, exit 1; process input uses `"node"` followed by actual `os.Args`.
+  Acceptance: WP10; architecture composition root; original T031 implementation evidence is in BUILD.md.
+
+- [x] T069 Add `func TestExecutableExamples(t *testing.T)` in `target/cmd/license-checker/main_test.go`: build and run the actual executable in a temporary realistic `/audit/desk`-equivalent fixture with real input files; assert complete stdout, stderr and status for every specified early-exit format, including enabled debug.
+  Depends: T066, T068
+  Test: `target/cmd/license-checker/main_test.go`: `-vh --failOn MIT --onlyAllow ISC` → stdout `""`, exact SPEC help stderr, exit 0; `--version --failOn MIT --onlyAllow ISC` → stdout `""`, stderr `25.0.1\n`, exit 1; `--failOn MIT --onlyAllow ISC` → stdout `""`, exact SPEC conflict stderr, exit 1; `DEBUG_NOPT=0 --help` launched using the built absolute binary with `exec.Command.Args[0]="license-checker"` → stdout `""`, exact selected SPEC debug trace followed by exact help, exit 0. Run `go test ./...`, `go test -race ./...`, `go build ./cmd/license-checker` → each exits 0.
+  Acceptance: WP10 and validation gates; FR-005/009; no source execution or source-generated goldens.
 
 ## Implementation Strategy
 
-- **Recommended start**: T033; retain existing tested work T001–T032, with T018's explicitly narrowed acceptance.
-- **Risk areas**: preserve exact help whitespace and guard ordering; avoid hardcoding fixture identity or suppressing read errors; later stages must extend these genuine initial operations rather than duplicate them.
-- **Handoff**: Builder records evidence in `BUILD.md`, checks off only verified tasks, and leaves broader F-002–F-010 contracts to their owners. Historical TC-001 installed-graph parity remains unverified; the target-only test asserts its exit predicate.
+- **Recommended start**: T001, then independent value, flag, and lookup leaves.
+- **Critical path**: T002–T015, T028–T034, T060–T064, T068–T069.
+- **Risk areas**: full nopt validation/debug event fidelity, host-dependent console inspection, capability precedence and the boundary between parsed color and cached capability.
+- **Unresolved items**: none requiring clarification. BUILD.md records that setting `exec.Command.Args[0]` resolves the selected debug example without changing production semantics. The full realistic enabled-debug trace is not specified; assert structured events rather than inventing bytes. TC-001 and complete TC-002 scan behavior require F-004–F-007 and are deferred by PLAN.
+- **Per-story tasks**: US1 5; US2 27; US3 2. P1 parser completion also requires the shared foundation and executable wiring.
+- **Format validation**: all 69 tasks use sequential numeric IDs, exact paths, Depends, Test and Acceptance notes; story tasks carry their story labels.
+- **Handoff checklist**: all P1 tasks complete; validation passes; Builder updates BUILD.md evidence for the new unchecked tasks.
 
-## Decomposition report
+## Historical task ID mapping
 
-US1: 2 tasks; US2: 2; US3: 33; setup: 1; wiring and process validation: 4. T001–T042 are checked, with T018 limited to the ID/reference coverage actually evidenced in BUILD.md. Every task names an exact path, dependencies, tests and acceptance. No unresolved clarification is recorded.
+BUILD.md retains its original IDs. The table maps each pre-repair original task to current tasks; split suffix IDs are included under their original task.
+
+| Prior task ID | Current task ID(s) |
+|---|---|
+| T001 | T001 |
+| T002 | T002, T003, T004, T005, T006, T007, T008 |
+| T003 | T009, T010 |
+| T004 | T011 |
+| T005 | T012 |
+| T006 | T013 |
+| T007 | T014 |
+| T008 | T015 |
+| T009 | T016 |
+| T010 | T017 |
+| T011 | T018 |
+| T012 | T019 |
+| T013 | T020 |
+| T014 | T021 |
+| T015 | T022 |
+| T016 | T023 |
+| T017 | T024, T025 |
+| T018 | T026 |
+| T019 | T027 |
+| T020 | T028, T029 |
+| T021 | T030 |
+| T022 | T031 |
+| T023 | T032 |
+| T024 | T033 |
+| T025 | T034 |
+| T026 | T035, T036, T037, T038, T039, T040, T041, T042, T043, T044, T045, T046, T047, T048, T049, T050, T051, T052, T053, T054, T055, T056, T057, T058, T059, T060 |
+| T027 | T061 |
+| T028 | T062 |
+| T029 | T063 |
+| T030 | T064, T065, T066 |
+| T031 | T067, T068 |
+| T032 | T069 |

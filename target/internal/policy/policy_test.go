@@ -1,16 +1,19 @@
 package policy
 
 import (
-	"bytes"
+	"reflect"
 	"testing"
-	"theseus/license-checker/internal/diag"
 )
 
-func TestNew(t *testing.T) {
-	var out, err bytes.Buffer
-	c := diag.NewConsole(&out, &err, diag.Profile{})
-	p := New(c)
-	if p == nil || p.console != c || out.Len() != 0 || err.Len() != 0 {
-		t.Fatal(p, out.String(), err.String())
+func TestPrepare(t *testing.T) {
+	for _, c := range []struct {
+		f, a string
+		want Lists
+	}{
+		{"MIT;ISC", "", Lists{[]string{"MIT", "ISC"}, []string{}}}, {"MIT", "ISC", Lists{[]string{"MIT"}, []string{}}}, {"", "ISC", Lists{[]string{}, []string{"ISC"}}}, {"", " ; ", Lists{[]string{}, []string{}}},
+	} {
+		if got := Prepare(c.f, c.a); !reflect.DeepEqual(got, c.want) {
+			t.Fatalf("%#v != %#v", got, c.want)
+		}
 	}
 }

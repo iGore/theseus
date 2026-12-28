@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,448 +14,229 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"theseus/license-checker/internal/cli"
+	"theseus/license-checker/internal/evidence"
+	"theseus/license-checker/internal/installed"
 	"theseus/license-checker/internal/jsvalue"
+	"theseus/license-checker/internal/layout"
+	"theseus/license-checker/internal/localfs"
+	"theseus/license-checker/internal/policy"
+	"theseus/license-checker/internal/records"
+	"theseus/license-checker/internal/selection"
+	"time"
 )
 
-func TestExecutableF006Examples(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "license-checker")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/license-checker")
-	build.Dir = "../.."
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, output)
+func TestCommandStages(t *testing.T) {
+	var zero commandStages
+	if zero.layout != nil || zero.prepare != nil || zero.resolve != nil || zero.afterSelect != nil || zero.logError != nil || zero.callback != nil {
+		t.Fatal("zero-value stages must be nil")
 	}
-	run := func(cwd string, args ...string) (string, string, int) {
-		t.Helper()
-		c := exec.Command(bin, args...)
-		c.Dir = cwd
-		c.Env = []string{"PATH=" + os.Getenv("PATH"), "FORCE_COLOR=0"}
-		var out, stderr bytes.Buffer
-		c.Stdout = &out
-		c.Stderr = &stderr
-		err := c.Run()
-		status := 0
-		if err != nil {
-			if exit, ok := err.(*exec.ExitError); ok {
-				status = exit.ExitCode()
-			} else {
-				t.Fatal(err)
-			}
-		}
-		return out.String(), stderr.String(), status
+	stages := commandStages{prepare: func(fail, allow string) policy.Lists { return policy.Prepare(fail, allow) }}
+	got := stages.prepare("ISC", "")
+	if !reflect.DeepEqual(got.Fail, []string{"ISC"}) || !reflect.DeepEqual(got.Allow, []string{}) {
+		t.Fatal(got)
 	}
-	out, stderr, status := run(dir, "--help")
-	if out != "" || stderr != helpText || status != 0 {
-		t.Fatal(out, stderr, status)
-	}
-	for _, tc := range []struct{ name, manifest, format, contains string }{
-		{"null-format", "", "null\n", "TypeError: Cannot read properties of null (reading 'repository')"},
-		{"null-license", `{"name":"app","version":"1.0.0","description":"Root application","licenses":[null]}`, "", "TypeError: Cannot read properties of null (reading 'type')"},
-		{"number-readme", `{"name":"app","version":"1.0.0","description":"Root application","readme":42,"license":"MIT"}`, "", "TypeError: json.readme.toLowerCase is not a function"},
-		{"number-license", `{"name":"app","version":"1.0.0","description":"Root application","license":{"type":42}}`, "", "TypeError: str.replace is not a function"},
-		{"file-path", `{"name":"app","version":"1.0.0","description":"Root application","readme":"ordinary readme","license":"MIT","path":"FORMAT_PATH"}`, "", "ENOTDIR"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			scan := filepath.Join(dir, tc.name)
-			createRealisticFixture(t, scan)
-			formatPath := filepath.Join(scan, "format.json")
-			if tc.format != "" {
-				if err := os.WriteFile(formatPath, []byte(tc.format), 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.manifest != "" {
-				manifest := strings.ReplaceAll(tc.manifest, "FORMAT_PATH", formatPath)
-				if err := os.WriteFile(filepath.Join(scan, "package.json"), []byte(manifest+"\n"), 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			out, stderr, status := run(scan, "--start", scan, "--json", "--no-color", "--customPath", formatPath)
-			if status != 1 || out != "" || !strings.Contains(stderr, tc.contains) {
-				t.Fatalf("status %d stdout %q stderr %q", status, out, stderr)
-			}
-			if tc.name == "null-format" && stderr != tc.contains+"\n" {
-				t.Fatalf("null-format stderr %q", stderr)
-			}
-		})
-	}
-	t.Run("unreadable-license", func(t *testing.T) {
-		scan := filepath.Join(dir, "unreadable-license")
-		if err := os.MkdirAll(scan, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(scan, "package.json"), []byte(`{"name":"locale","version":"0.1.0","license":"https://license.example/terms"}`+"\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(scan, "LICENSE")
-		if err := os.WriteFile(path, []byte("Permission is hereby granted, free of charge, to any\n"), 0000); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(path, 0600) })
-		f, err := os.Open(path)
-		if err == nil {
-			_ = f.Close()
-			t.Skip("effective privileges bypass mode 000")
-		}
-		if !errors.Is(err, syscall.EACCES) {
-			t.Fatalf("precondition: %v", err)
-		}
-		out, stderr, status := run(scan, "--start", scan, "--json", "--no-color")
-		if status != 1 || out != "" || !strings.Contains(stderr, "EACCES") || !strings.Contains(stderr, "open") || !strings.Contains(stderr, path) || strings.Contains(stderr, "Found error") {
-			t.Fatalf("status %d stdout %q stderr %q", status, out, stderr)
-		}
-	})
-	t.Run("unreadable-directory", func(t *testing.T) {
-		scan := filepath.Join(dir, "unreadable-directory")
-		locked := filepath.Join(scan, "locked")
-		if err := os.MkdirAll(locked, 0700); err != nil {
-			t.Fatal(err)
-		}
-		manifest := fmt.Sprintf(`{"name":"p","version":"1.0.0","description":"Root application","readme":"ordinary readme","license":"MIT","path":%q}`+"\n", locked)
-		if err := os.WriteFile(filepath.Join(scan, "package.json"), []byte(manifest), 0644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(locked, 0000); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
-		f, err := os.Open(locked)
-		if err == nil {
-			_ = f.Close()
-			t.Skip("effective privileges bypass mode 000")
-		}
-		if !errors.Is(err, syscall.EACCES) {
-			t.Fatalf("precondition: %v", err)
-		}
-		out, stderr, status := run(scan, "--start", scan, "--json", "--no-color")
-		if status != 1 || out != "" || !strings.Contains(stderr, "EACCES") || !strings.Contains(stderr, "scandir") || !strings.Contains(stderr, locked) || strings.Contains(stderr, "Found error") {
-			t.Fatalf("status %d stdout %q stderr %q", status, out, stderr)
-		}
-	})
 }
 
-func TestF005ExecutableExamples(t *testing.T) {
-	dir := t.TempDir()
-	binary := filepath.Join(dir, "license-checker")
-	build := exec.Command("go", "build", "-o", binary, "./cmd/license-checker")
-	build.Dir = "../.."
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, output)
-	}
-	root := filepath.Join(dir, "scan")
-	if err := os.Mkdir(root, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte("null\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	empty := filepath.Join(dir, "empty")
-	if err := os.Mkdir(empty, 0755); err != nil {
-		t.Fatal(err)
-	}
-	dangling := filepath.Join(dir, "dangling")
-	if err := os.Symlink(filepath.Join(dir, "missing"), dangling); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		path           string
-		stdout, stderr string
-		status         int
-	}{
-		{filepath.Join(dir, "missing"), "{}\n\n", "Found error\nError: No packages found in this path..\n", 0},
-		{dangling, "{}\n\n", "Found error\nError: No packages found in this path..\n", 0},
-		{empty, "{}\n\n", "Found error\nError: No packages found in this path..\n", 0},
-		{root, "", "TypeError: Cannot read properties of null (reading 'bundledDependencies')\n", 1},
-	} {
-		cmd := exec.Command(binary, "--start", tc.path, "--json", "--no-color")
-		cmd.Env = append(os.Environ(), "DEBUG=", "DEBUG_NOPT=", "NOPT_DEBUG=")
-		var out, errout bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errout
-		err := cmd.Run()
-		status := 0
-		if err != nil {
-			if e, ok := err.(*exec.ExitError); ok {
-				status = e.ExitCode()
-			} else {
-				t.Fatal(err)
-			}
-		}
-		if status != tc.status || out.String() != tc.stdout || errout.String() != tc.stderr {
-			t.Errorf("%s: %d %q %q", tc.path, status, out.String(), errout.String())
-		}
-	}
-
-	// Repeat the specified mutations against the complete on-disk /scan fixture
-	// from a separate existing working directory.
-	realistic := filepath.Join(dir, "realistic-scan")
-	createRealisticFixture(t, realistic)
-	checkRealistic := func(wantOut, wantErr string, wantStatus int) {
-		t.Helper()
-		cmd := exec.Command(binary, "--start", realistic, "--json", "--no-color")
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "FORCE_COLOR=0"}
-		var out, errout bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errout
-		err := cmd.Run()
-		status := 0
-		if err != nil {
-			exit, ok := err.(*exec.ExitError)
-			if !ok {
-				t.Fatal(err)
-			}
-			status = exit.ExitCode()
-		}
-		if status != wantStatus || out.String() != wantOut || errout.String() != wantErr {
-			t.Fatalf("realistic fixture: status=%d stdout=%q stderr=%q", status, out.String(), errout.String())
-		}
-	}
-	if err := os.RemoveAll(realistic); err != nil {
-		t.Fatal(err)
-	}
-	checkRealistic("{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
-	createRealisticFixture(t, realistic)
-	if err := os.WriteFile(filepath.Join(realistic, "package.json"), []byte("null\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	checkRealistic("", "TypeError: Cannot read properties of null (reading 'bundledDependencies')\n", 1)
-
-	projectedParent := filepath.Join(dir, "projected-fixture")
-	scan := createProjectedRootFixture(t, projectedParent)
-	cmd := exec.Command(binary, "--start", scan, "--json", "--no-color", "--relativeLicensePath")
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "FORCE_COLOR=0"}
+func TestRunWithStagesDefaults(t *testing.T) {
+	root := makeRealisticFixture(t)
 	var out, errout bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errout
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("projected fixture: %v stdout=%q stderr=%q", err, out.String(), errout.String())
-	}
-	if errout.String() != "" {
-		t.Fatalf("projected fixture stderr=%q", errout.String())
-	}
-	assertProjectedLicenseJSON(t, out.String())
-}
-
-func TestF005RealisticMutations(t *testing.T) {
-	dir := t.TempDir()
-	binary := filepath.Join(dir, "license-checker")
-	build := exec.Command("go", "build", "-o", binary, "./cmd/license-checker")
-	build.Dir = "../.."
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, output)
-	}
-	root := filepath.Join(dir, "scan")
-	createRealisticFixture(t, root)
-	if err := os.RemoveAll(root); err != nil {
-		t.Fatal(err)
-	}
-	check := func(wantOut, wantErr string, wantStatus int) {
-		t.Helper()
-		cmd := exec.Command(binary, "--start", root, "--json", "--no-color")
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "FORCE_COLOR=0"}
-		var out, errout bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errout
-		err := cmd.Run()
-		status := 0
-		if err != nil {
-			if exit, ok := err.(*exec.ExitError); ok {
-				status = exit.ExitCode()
-			} else {
-				t.Fatal(err)
-			}
-		}
-		if status != wantStatus || out.String() != wantOut || errout.String() != wantErr {
-			t.Fatalf("%d %q %q", status, out.String(), errout.String())
-		}
-	}
-	check("{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
-	if err := os.Mkdir(root, 0755); err != nil {
-		t.Fatal(err)
-	}
-	check("{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
-	if err := os.Remove(root); err != nil {
-		t.Fatal(err)
-	}
-	createRealisticFixture(t, root)
-	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte("null\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	check("", "TypeError: Cannot read properties of null (reading 'bundledDependencies')\n", 1)
-}
-
-func TestModule(t *testing.T) {
-	c := exec.Command("go", "list", "-m")
-	c.Dir = "../.."
-	b, e := c.Output()
-	if e != nil || string(b) != "theseus/license-checker\n" {
-		t.Fatalf("%q %v", b, e)
-	}
-}
-
-const expectedHelp = "license-checker@25.0.1\n\n   --production only show production dependencies.\n   --development only show development dependencies.\n   --unknown report guessed licenses as unknown licenses.\n   --start [path of the initial json to look for]\n   --onlyunknown only list packages with unknown or guessed licenses.\n   --json output in json format.\n   --csv output in csv format.\n   --csvComponentPrefix column prefix for components in csv file\n   --out [filepath] write the data to a specific file.\n   --customPath to add a custom Format file in JSON\n   --exclude [list] exclude modules which licenses are in the comma-separated list from the output\n   --relativeLicensePath output the location of the license files as relative paths\n   --summary output a summary of the license usage\n   --failOn [list] fail (exit with code 1) on the first occurrence of the licenses of the semicolon-separated list\n   --onlyAllow [list] fail (exit with code 1) on the first occurrence of the licenses not in the semicolon-seperated list\n   --direct look for direct dependencies only\n   --packages [list] restrict output to the packages (package@version) in the semicolon-seperated list\n   --excludePackages [list] restrict output to the packages (package@version) not in the semicolon-seperated list\n   --excludePrivatePackages restrict output to not include any package marked as private\n\n   --version The current version\n   --help  The text you are reading right now :)\n \n\n"
-
-func TestHelpText(t *testing.T) {
-	if helpText != expectedHelp {
-		t.Fatalf("help bytes mismatch: %q", helpText)
-	}
-}
-func TestLiteralEarlyFlags(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		h, v bool
-	}{{[]string{"--start", "/scan", "--help"}, true, false}, {[]string{"ignored", "-h"}, true, false}, {[]string{"--version"}, false, true}, {[]string{"-v"}, false, true}, {[]string{"--help", "--version"}, true, true}, {[]string{"-v", "-h"}, true, true}, {nil, false, false}} {
-		h, v := literalEarlyFlags(tc.args)
-		if h != tc.h || v != tc.v {
-			t.Errorf("%v: %v %v", tc.args, h, v)
-		}
-	}
-}
-func TestVersionText(t *testing.T) {
-	if versionText != "25.0.1\n" {
-		t.Fatalf("%q", versionText)
-	}
-}
-func TestEarlyExit(t *testing.T) {
-	for _, tc := range []struct {
-		h, v, handled bool
-		status        int
-		text          string
-	}{{true, true, true, 0, expectedHelp}, {true, false, true, 0, expectedHelp}, {false, true, true, 1, "25.0.1\n"}, {false, false, false, 0, ""}} {
-		var b bytes.Buffer
-		h, s := earlyExit(tc.h, tc.v, &b)
-		if h != tc.handled || s != tc.status || b.String() != tc.text {
-			t.Errorf("%+v: %v %d %q", tc, h, s, b.String())
-		}
-	}
-}
-func TestRun(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	previous, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chdir(previous); err != nil {
-			t.Error(err)
-		}
-	})
-	dir, err = os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "report")
-	for _, tc := range []struct {
-		args           []string
-		status         int
-		stdout, stderr string
-	}{
-		{[]string{"--help", "--version", "--failOn", "MIT", "--onlyAllow", "ISC"}, 0, "", expectedHelp},
-		{[]string{"--version", "--failOn", "MIT", "--onlyAllow", "ISC"}, 1, "", "25.0.1\n"},
-		{nil, 0, "└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: " + dir + "\n\n", ""},
-		{[]string{"--out", path, "--help"}, 0, "", expectedHelp},
-	} {
-		var out, errout bytes.Buffer
-		status := run(tc.args, &out, &errout)
-		if status != tc.status || out.String() != tc.stdout || errout.String() != tc.stderr {
-			t.Errorf("%v: %d %q %q", tc.args, status, out.String(), errout.String())
-		}
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("output file exists: %v", err)
-	}
-}
-
-func TestRunStartAndEarlyVersion(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "node_modules", "child", "package.json")
-	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","version":"1.0.0","license":"MIT"}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(`{"name":"child","version":"1.0.0","license":"ISC"}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	var out, errout bytes.Buffer
-	if status := run([]string{"--version", "--start", "/missing"}, &out, &errout); status != 1 || out.Len() != 0 || errout.String() != "25.0.1\n" {
-		t.Fatalf("%d %q %q", status, out.String(), errout.String())
+	collectorCalls := 0
+	collector := func() evidence.Collector { collectorCalls++; return newEvidenceCollector() }
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--help"}, Cwd: root}
+	result := runWithStages(inv, &out, &errout, collector, commandStages{})
+	if result.Status != 0 || !result.Terminal || out.String() != "" || errout.String() != cli.HelpText() || collectorCalls != 0 {
+		t.Fatalf("help: status=%d terminal=%t stdout=%q stderr=%q collector=%d", result.Status, result.Terminal, out.String(), errout.String(), collectorCalls)
 	}
 	out.Reset()
 	errout.Reset()
-	want := "├─ child@1.0.0\n│  ├─ licenses: ISC\n│  └─ path: " + filepath.Join(dir, "node_modules/child") + "\n└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: " + dir + "\n\n"
-	if status := run([]string{"--start", dir}, &out, &errout); status != 0 || out.String() != want || errout.Len() != 0 {
-		t.Fatalf("%d %q %q", status, out.String(), errout.String())
+	inv.Argv = []string{"node", "license-checker", "--start", root, "--no-color", "--failOn", "ISC"}
+	result = runWithStages(inv, &out, &errout, collector, commandStages{})
+	if result.Status != 1 || out.String() != "" || errout.String() != "Found license defined by the --failOn flag: \"ISC\". Exiting.\n" || collectorCalls != 1 {
+		t.Fatalf("policy: status=%d stdout=%q stderr=%q collector=%d", result.Status, out.String(), errout.String(), collectorCalls)
 	}
 }
 
-func createRealisticFixture(t *testing.T, scan string) {
-	t.Helper()
-	files := []struct{ path, body string }{
-		{"package.json", "{\"name\":\"app\",\"version\":\"1.0.0\",\"description\":\"Root application\",\"license\":\"MIT\",\"dependencies\":{\"alpha\":\"1.0.0\",\"beta\":\"1.0.0\",\"gamma\":\"1.0.0\",\"kappa\":\"1.0.0\",\"letter\":\"1.0.0\",\"local\":\"1.0.0\",\"mono\":\"1.0.0\",\"theta\":\"1.0.0\",\"unmet\":\"1.0.0\"},\"devDependencies\":{\"devtool\":\"1.0.0\"},\"optionalDependencies\":{\"ghost\":\"1.0.0\"}}\n"},
-		{"format.json", "{\"description\":\"n/a\",\"audit\":\"unset\",\"licenseModified\":\"no\",\"publisher\":false}\n"},
-		{"node_modules/alpha/package.json", "{\"name\":\"alpha\",\"version\":\"1.0.0\",\"repository\":{\"type\":\"git\",\"url\":\"https://code.example/alpha.git\"},\"url\":{\"web\":\"https://web.example/alpha\"},\"author\":\"A. Dev <a@example.org> (https://author.example)\",\"license\":\"MIT OR ISC\",\"licenses\":[\"BSD-3-Clause\"],\"audit\":\"checked\",\"dependencies\":{\"alpha\":\"*\",\"deep\":\"1.0.0\",\"shared\":\"1.0.0\"}}\n"},
-		{"node_modules/alpha/LICENSE", "Copyright (c) Alpha\n\nCopyright (c) Other\n\nLicense \"body\"\n"},
-		{"node_modules/alpha/NOTICE.txt", "Alpha notices\n"},
-		{"node_modules/alpha/node_modules/deep/package.json", "{\"name\":\"deep\",\"version\":\"1.0.0\",\"license\":{\"name\":\"BSD-3-Clause\"}}\n"},
-		{"node_modules/beta/package.json", "{\"name\":\"beta\",\"version\":\"1.0.0\",\"url\":{\"web\":\"https://beta.example\"},\"licenses\":[{\"type\":\"BSD-3-Clause\",\"url\":\"https://ignored.example\"},{\"name\":\"Public Domain\"},\"MIT\"]}\n"},
-		{"node_modules/devtool/package.json", "{\"name\":\"devtool\",\"version\":\"1.0.0\",\"licenses\":[{\"type\":\"ISC\"}],\"audit\":9}\n"},
-		{"node_modules/gamma/package.json", "{\"name\":\"gamma\",\"version\":\"1.0.0\",\"private\":true,\"license\":\"Apache-2.0\"}\n"},
-		{"node_modules/kappa/package.json", "{\"name\":\"kappa\",\"version\":\"1.0.0\"}\n"},
-		{"node_modules/kappa/README.md", "Apache License\n\nAutomatic detection.\n"},
-		{"node_modules/letter/package.json", "{\"name\":\"letter\",\"version\":\"1.0.0\",\"license\":\"See license in MY-LICENSE.md\"}\n"},
-		{"node_modules/local/package.json", "{\"name\":\"local\",\"version\":\"1.0.0\",\"license\":\"https://license.example/terms\"}\n"},
-		{"node_modules/local/LICENSE", "Permission is hereby granted, free of charge, to any\n"},
-		{"node_modules/mono/package.json", "{\"name\":\"mono\",\"version\":\"1.0.0\",\"license\":\"unrecognized terms\"}\n"},
-		{"node_modules/shared/package.json", "{\"name\":\"shared\",\"version\":\"1.0.0\",\"license\":{\"type\":\"ISC\"}}\n"},
-		{"node_modules/spare/package.json", "{\"name\":\"spare\",\"version\":\"1.0.0\",\"license\":\"Public Domain\"}\n"},
-		{"node_modules/theta/package.json", "{\"name\":\"theta\",\"version\":\"1.0.0\",\"license\":\"unknown declaration\"}\n"},
-		{"node_modules/theta/COPYING", "The ISC License\n"},
-	}
-	for _, file := range files {
-		p := filepath.Join(scan, filepath.FromSlash(file.path))
-		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(file.body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.MkdirAll(filepath.Join(scan, "node_modules/theta/LICENSE"), 0755); err != nil {
-		t.Fatal(err)
+func TestRunWithCollectorPolicy(t *testing.T) {
+	root := makeRealisticFixture(t)
+	layoutPath := filepath.Join(filepath.Dir(root), "layout.json")
+	for _, c := range []struct {
+		value, stderr string
+		status        int
+	}{
+		{"ISC", "Found license defined by the --failOn flag: \"ISC\". Exiting.\n", 1},
+		{"NOT-IN-FIXTURE", "", 0},
+	} {
+		t.Run(c.value, func(t *testing.T) {
+			inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layoutPath, "--failOn", c.value}, Cwd: root}
+			var out, errout bytes.Buffer
+			result := runWithCollector(inv, &out, &errout, newEvidenceCollector)
+			if result.Status != c.status || (c.status == 0 && out.String() != specJSON+"\n") || (c.status != 0 && out.String() != "") || errout.String() != c.stderr {
+				t.Fatalf("status=%d stdout=%q stderr=%q", result.Status, out.String(), errout.String())
+			}
+			if c.status == 0 && (result.Records == nil || len(result.Records.Keys()) != 12 || result.Pending != nil) {
+				t.Fatal("expected 12 selected records and no pending error", result)
+			}
+		})
 	}
 }
 
-func TestExecutableEarlyExits(t *testing.T) {
-	root := t.TempDir()
-	scan := filepath.Join(root, "scan")
-	bin := filepath.Join(root, "license-checker")
-	createRealisticFixture(t, scan)
-	build := exec.Command("go", "build", "-o", bin, "./cmd/license-checker")
-	build.Dir = "../.."
-	if b, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", b, err)
+func TestRunPolicyPreparationOrder(t *testing.T) {
+	root := makeRealisticFixture(t)
+	for _, help := range []bool{false, true} {
+		t.Run(fmt.Sprintf("help=%t", help), func(t *testing.T) {
+			events := []string{}
+			stages := commandStages{
+				layout: func(path, existing jsvalue.Value) jsvalue.Value {
+					events = append(events, "layout")
+					return (layout.Loader{ReadFile: (localfs.OS{}).ReadFile}).Apply(path, existing)
+				},
+				prepare: func(fail, allow string) policy.Lists {
+					events = append(events, "prepare:"+fail+":"+allow)
+					return policy.Prepare(fail, allow)
+				},
+				resolve: func(r *installed.Resolver, start string, options installed.Options) (*installed.Node, error) {
+					events = append(events, "resolve")
+					return r.Resolve(start, options)
+				},
+			}
+			args := []string{"node", "license-checker", "--start", root, "--no-color", "--failOn", "ISC"}
+			if help {
+				args = append(args, "--help")
+			}
+			var out, errout bytes.Buffer
+			result := runWithStages(cli.Invocation{Argv: args, Cwd: root}, &out, &errout, newEvidenceCollector, stages)
+			want := []string{"layout", "prepare:ISC:", "resolve"}
+			if help {
+				want = []string{}
+				if result.Status != 0 || !result.Terminal {
+					t.Fatal(result)
+				}
+			}
+			if !reflect.DeepEqual(events, want) {
+				t.Fatalf("events=%q want=%q", events, want)
+			}
+		})
+	}
+}
+
+func TestRunPolicyPendingSuppression(t *testing.T) {
+	root := makeRealisticFixture(t)
+	pending := errors.New("pending")
+	for _, c := range []struct {
+		name, flag, value, diagnostic string
+		license                       jsvalue.Value
+		status, calls                 int
+	}{
+		{"refusal", "--failOn", "ISC", "Found license defined by the --failOn flag: \"ISC\". Exiting.\n", jsvalue.String("ISC"), 1, 0},
+		{"pass", "--failOn", "MIT", "", jsvalue.String("ISC"), 0, 1},
+		{"fatal", "--onlyAllow", "MIT", "TypeError: restricted[item].licenses.indexOf is not a function\n", jsvalue.Number(7), 1, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rows := records.NewSet()
+			row := jsvalue.NewObject()
+			row.Set("licenses", c.license)
+			rows.Set("x@1", row)
+			logs, callbacks := 0, 0
+			stages := commandStages{
+				afterSelect: func(selection.Result) selection.Result { return selection.Result{Records: rows, Pending: pending} },
+				logError: func(err error) {
+					logs++
+					if err != pending {
+						t.Fatal("wrong logged error", err)
+					}
+				},
+				callback: func(err error, got *records.Set) {
+					callbacks++
+					if err != pending || got != rows {
+						t.Fatal("wrong delivery identity")
+					}
+				},
+			}
+			var out, errout bytes.Buffer
+			inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root, "--no-color", c.flag, c.value}, Cwd: root}
+			result := runWithStages(inv, &out, &errout, newEvidenceCollector, stages)
+			if result.Status != c.status || out.String() != "" || errout.String() != c.diagnostic || logs != c.calls || callbacks != c.calls {
+				t.Fatalf("status=%d stdout=%q stderr=%q logs=%d callbacks=%d", result.Status, out.String(), errout.String(), logs, callbacks)
+			}
+		})
+	}
+}
+
+func TestRun(t *testing.T) {
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", "/audit/desk", "--no-color", "--json", "--relativeLicensePath", "--customPath", "/audit/layout.json"}, Cwd: "/audit/desk"}
+	var out, err bytes.Buffer
+	r := run(inv, &out, &err)
+	if r.Terminal || r.Options == nil || !reflect.DeepEqual(r.Options.Keys(), []string{"start", "color", "json", "relativeLicensePath", "customPath", "direct"}) || out.String() != "{}\n\n" || err.String() != "Found error\nError: No packages found in this path..\n" {
+		t.Fatal(r, out.String(), err.String())
+	}
+	inv.Argv = []string{"node", "license-checker", "--failOn", "MIT,ISC"}
+	err.Reset()
+	r = run(inv, &out, &err)
+	v, _ := r.Options.Get("failOn")
+	if r.Terminal || v.Text != "MIT,ISC" || !strings.Contains(err.String(), "--failOn argument takes semicolons") {
+		t.Fatal(r, err.String())
+	}
+	inv.Argv = []string{"node", "license-checker", "-vh", "--failOn", "MIT", "--onlyAllow", "ISC"}
+	err.Reset()
+	r = run(inv, &out, &err)
+	if !r.Terminal || r.Status != 0 || r.Options != nil || err.String() != cli.HelpText() {
+		t.Fatal(r, err.String())
+	}
+}
+func TestRunPolicy(t *testing.T) {
+	root := makeRealisticFixture(t)
+	layout := filepath.Join(filepath.Dir(root), "layout.json")
+	base := []string{"node", "license-checker", "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout}
+	for _, c := range []struct {
+		flag, value, want string
+		status            int
+	}{
+		{"--failOn", "ISC", "Found license defined by the --failOn flag: \"ISC\". Exiting.\n", 1},
+		{"--onlyAllow", "ISC", "Package \"b@1.0.0\" is licensed under \"BSD-3-Clause,MIT\" which is not permitted by the --onlyAllow flag. Exiting.\n", 1},
+		{"--failOn", "NOT-IN-FIXTURE", "", 0},
+		{"--failOn", "MIT,ISC;ISC", "Warning: As of v17 the --failOn argument takes semicolons as delimeters instead of commas (some license names can contain commas)\nFound license defined by the --failOn flag: \"ISC\". Exiting.\n", 1},
+	} {
+		var out, errout bytes.Buffer
+		args := append(append([]string{}, base...), c.flag, c.value)
+		r := run(cli.Invocation{Argv: args, Cwd: root}, &out, &errout)
+		if r.Status != c.status || (c.status == 0 && out.String() != specJSON+"\n") || (c.status != 0 && out.Len() != 0) || errout.String() != c.want {
+			t.Fatalf("%s: %d %q %q", c.flag, r.Status, out.String(), errout.String())
+		}
+		if c.status == 0 && (r.Records == nil || len(r.Records.Keys()) != 12 || r.Pending != nil) {
+			t.Fatal("missing selected records", r)
+		}
+		if c.status == 1 && (r.Records != nil || r.Pending != nil) {
+			t.Fatal("delivered after refusal", r)
+		}
+	}
+}
+func TestExecutableExamples(t *testing.T) {
+	dir := makeRealisticFixture(t)
+	binary := filepath.Join(t.TempDir(), "license-checker")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %s %v", out, err)
 	}
 	for _, tc := range []struct {
+		name   string
 		args   []string
+		debug  bool
+		stderr string
 		status int
-		text   string
-	}{{[]string{"--start", scan, "--help"}, 0, expectedHelp}, {[]string{"--start", scan, "--version"}, 1, "25.0.1\n"}, {[]string{"-h"}, 0, expectedHelp}, {[]string{"-v"}, 1, "25.0.1\n"}, {[]string{"ignored", "--help"}, 0, expectedHelp}, {[]string{"--help", "--version", "--failOn", "MIT", "--onlyAllow", "ISC"}, 0, expectedHelp}} {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			c := exec.Command(bin, tc.args...)
-			var out, errout bytes.Buffer
-			c.Stdout = &out
-			c.Stderr = &errout
-			err := c.Run()
+	}{{"help", []string{"-vh", "--failOn", "MIT", "--onlyAllow", "ISC"}, false, expectedHelp, 0}, {"version", []string{"--version", "--failOn", "MIT", "--onlyAllow", "ISC"}, false, "25.0.1\n", 1}, {"conflict", []string{"--failOn", "MIT", "--onlyAllow", "ISC"}, false, "--failOn and --onlyAllow can not be used at the same time. Choose one or the other.\n", 1}, {"debug", []string{"--help"}, true, expectedDebug + expectedHelp, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(binary, tc.args...)
+			cmd.Args[0] = "license-checker"
+			cmd.Dir = dir
+			cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
+			if tc.debug {
+				cmd.Env = append(cmd.Env, "DEBUG_NOPT=0")
+			}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err := cmd.Run()
 			status := 0
 			if err != nil {
 				if e, ok := err.(*exec.ExitError); ok {
@@ -461,268 +245,1270 @@ func TestExecutableEarlyExits(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if status != tc.status || out.Len() != 0 || errout.String() != tc.text {
-				t.Errorf("status %d stdout %q stderr %q", status, out.String(), errout.String())
+			if status != tc.status || stdout.Len() != 0 || stderr.String() != tc.stderr {
+				t.Fatalf("status=%d stdout=%q stderr=%q want=%q", status, stdout.String(), stderr.String(), tc.stderr)
 			}
 		})
 	}
 }
 
-func TestMainWiring(t *testing.T) {
+const expectedHelp = `license-checker@25.0.1
+
+   --production only show production dependencies.
+   --development only show development dependencies.
+   --unknown report guessed licenses as unknown licenses.
+   --start [path of the initial json to look for]
+   --onlyunknown only list packages with unknown or guessed licenses.
+   --json output in json format.
+   --csv output in csv format.
+   --csvComponentPrefix column prefix for components in csv file
+   --out [filepath] write the data to a specific file.
+   --customPath to add a custom Format file in JSON
+   --exclude [list] exclude modules which licenses are in the comma-separated list from the output
+   --relativeLicensePath output the location of the license files as relative paths
+   --summary output a summary of the license usage
+   --failOn [list] fail (exit with code 1) on the first occurrence of the licenses of the semicolon-separated list
+   --onlyAllow [list] fail (exit with code 1) on the first occurrence of the licenses not in the semicolon-seperated list
+   --direct look for direct dependencies only
+   --packages [list] restrict output to the packages (package@version) in the semicolon-seperated list
+   --excludePackages [list] restrict output to the packages (package@version) not in the semicolon-seperated list
+   --excludePrivatePackages restrict output to not include any package marked as private
+
+   --version The current version
+   --help  The text you are reading right now :)
+ 
+
+`
+const expectedDebug = `{
+  production: [Function: Boolean],
+  development: [Function: Boolean],
+  json: [Function: Boolean],
+  csv: [Function: Boolean],
+  csvComponentPrefix: [Function: String],
+  markdown: [Function: Boolean],
+  out: <ref *2> {
+    resolve: [Function: resolve],
+    normalize: [Function: normalize],
+    isAbsolute: [Function: isAbsolute],
+    join: [Function: join],
+    relative: [Function: relative],
+    toNamespacedPath: [Function: toNamespacedPath],
+    dirname: [Function: dirname],
+    basename: [Function: basename],
+    extname: [Function: extname],
+    format: [Function: bound _format],
+    parse: [Function: parse],
+    matchesGlob: [Function: matchesGlob],
+    sep: '/',
+    delimiter: ':',
+    win32: <ref *1> {
+      resolve: [Function: resolve],
+      normalize: [Function: normalize],
+      isAbsolute: [Function: isAbsolute],
+      join: [Function: join],
+      relative: [Function: relative],
+      toNamespacedPath: [Function: toNamespacedPath],
+      dirname: [Function: dirname],
+      basename: [Function: basename],
+      extname: [Function: extname],
+      format: [Function: bound _format],
+      parse: [Function: parse],
+      matchesGlob: [Function: matchesGlob],
+      sep: '\\',
+      delimiter: ';',
+      win32: [Circular *1],
+      posix: [Circular *2],
+      _makeLong: [Function: toNamespacedPath]
+    },
+    posix: [Circular *2],
+    _makeLong: [Function: toNamespacedPath]
+  },
+  unknown: [Function: Boolean],
+  onlyunknown: [Function: Boolean],
+  version: [Function: Boolean],
+  color: [Function: Boolean],
+  start: [Function: String],
+  help: [Function: Boolean],
+  relativeLicensePath: [Function: Boolean],
+  exclude: [Function: String],
+  customPath: <ref *2> {
+    resolve: [Function: resolve],
+    normalize: [Function: normalize],
+    isAbsolute: [Function: isAbsolute],
+    join: [Function: join],
+    relative: [Function: relative],
+    toNamespacedPath: [Function: toNamespacedPath],
+    dirname: [Function: dirname],
+    basename: [Function: basename],
+    extname: [Function: extname],
+    format: [Function: bound _format],
+    parse: [Function: parse],
+    matchesGlob: [Function: matchesGlob],
+    sep: '/',
+    delimiter: ':',
+    win32: <ref *1> {
+      resolve: [Function: resolve],
+      normalize: [Function: normalize],
+      isAbsolute: [Function: isAbsolute],
+      join: [Function: join],
+      relative: [Function: relative],
+      toNamespacedPath: [Function: toNamespacedPath],
+      dirname: [Function: dirname],
+      basename: [Function: basename],
+      extname: [Function: extname],
+      format: [Function: bound _format],
+      parse: [Function: parse],
+      matchesGlob: [Function: matchesGlob],
+      sep: '\\',
+      delimiter: ';',
+      win32: [Circular *1],
+      posix: [Circular *2],
+      _makeLong: [Function: toNamespacedPath]
+    },
+    posix: [Circular *2],
+    _makeLong: [Function: toNamespacedPath]
+  },
+  customFormat: {},
+  files: <ref *2> {
+    resolve: [Function: resolve],
+    normalize: [Function: normalize],
+    isAbsolute: [Function: isAbsolute],
+    join: [Function: join],
+    relative: [Function: relative],
+    toNamespacedPath: [Function: toNamespacedPath],
+    dirname: [Function: dirname],
+    basename: [Function: basename],
+    extname: [Function: extname],
+    format: [Function: bound _format],
+    parse: [Function: parse],
+    matchesGlob: [Function: matchesGlob],
+    sep: '/',
+    delimiter: ':',
+    win32: <ref *1> {
+      resolve: [Function: resolve],
+      normalize: [Function: normalize],
+      isAbsolute: [Function: isAbsolute],
+      join: [Function: join],
+      relative: [Function: relative],
+      toNamespacedPath: [Function: toNamespacedPath],
+      dirname: [Function: dirname],
+      basename: [Function: basename],
+      extname: [Function: extname],
+      format: [Function: bound _format],
+      parse: [Function: parse],
+      matchesGlob: [Function: matchesGlob],
+      sep: '\\',
+      delimiter: ';',
+      win32: [Circular *1],
+      posix: [Circular *2],
+      _makeLong: [Function: toNamespacedPath]
+    },
+    posix: [Circular *2],
+    _makeLong: [Function: toNamespacedPath]
+  },
+  summary: [Function: Boolean],
+  failOn: [Function: String],
+  onlyAllow: [Function: String],
+  direct: [Function: Boolean],
+  packages: [Function: String],
+  excludePackages: [Function: String],
+  excludePrivatePackages: [Function: Boolean]
+} { v: [ '--version' ], h: [ '--help' ] } [ 'node', 'license-checker', '--help' ] 2
+parse [ '--help' ] {} []
+arg --help
+arg="--help" shRes=null
+val=[true]
+types= [ [Function: Boolean] ]
+prevalidated val { help: true } true [Function: Boolean]
+test type "help" true "String"
+test type "help" true "Boolean"
+OK? true ("help" true "Boolean")
+validated val { help: true } true [Function: Boolean]
+k=help val=[true] true
+`
+
+func TestRealisticHandoffValues(t *testing.T) {
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", "/audit/desk", "--no-color", "--json", "--relativeLicensePath", "--customPath", "/audit/layout.json"}, Cwd: "/audit/desk"}
+	var out, err bytes.Buffer
+	r := run(inv, &out, &err)
+	var parts []string
+	for _, k := range r.Options.Keys() {
+		v, _ := r.Options.Get(k)
+		parts = append(parts, k+":"+jsvalue.ToString(v))
+	}
+	got := strings.Join(parts, "\n") + "\n"
+	want := "start:/audit/desk\ncolor:false\njson:true\nrelativeLicensePath:true\ncustomPath:/audit/layout.json\ndirect:Infinity\n"
+	if got != want || out.String() != "{}\n\n" || err.String() != "Found error\nError: No packages found in this path..\n" {
+		t.Fatalf("%q %q %q", got, out.String(), err.String())
+	}
+}
+func TestRealisticFixture(t *testing.T) {
+	dir := makeRealisticFixture(t)
+	if !filepath.IsAbs(dir) {
+		t.Fatal(dir)
+	}
+	for _, name := range []string{"package.json", "../layout.json"} {
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !json.Valid(content) {
+			t.Fatalf("%s: %q %v", name, content, err)
+		}
+	}
+}
+func makeRealisticFixture(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
-	bin := filepath.Join(root, "license-checker")
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/license-checker")
-	cmd.Dir = "../.."
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", out, err)
+	files := map[string]string{
+		"desk/package.json":                      "{\"name\":\"desk\",\"version\":\"v1.0.0\",\"repository\":\"org/desk\",\"author\":\"Ada <ada@example.org> (https://ada.example)\",\"url\":{\"web\":\"https://desk.example\"},\"license\":\"MIT OR ISC\",\"dependencies\":{\"@team/a\":\"1.x\",\"b\":\"1.x\",\"c\":\"1.x\",\"d\":\"1.x\",\"e\":\"1.x\",\"f\":\"1.x\",\"g\":\"1.x\",\"h\":\"1.x\",\"i\":\"1.x\",\"missing\":\"1.x\"},\"devDependencies\":{\"dev\":\"1.x\"},\"optionalDependencies\":{\"opt\":\"1.x\"}}",
+		"desk/node_modules/@team/a/package.json": "{\"name\":\"@team/a\",\"version\":\"1.0.0\",\"license\":{\"name\":\"ISC\"},\"url\":{\"web\":\"https://a.example\"},\"dependencies\":{\"b\":\"1.x\"}}",
+		"desk/node_modules/b/package.json":       "{\"name\":\"b\",\"version\":\"1.0.0\",\"licenses\":[{\"type\":\"BSD-3-Clause\",\"name\":\"ignore\"}, \"MIT\"],\"description\":\"B data\"}",
+		"desk/node_modules/c/package.json":       "{\"name\":\"c\",\"version\":\"1.0.0\",\"licenses\":[{\"type\":\"Public Domain\"}]}",
+		"desk/node_modules/d/package.json":       "{\"name\":\"d\",\"version\":\"1.0.0\",\"license\":\"See license in NOT-A-CANDIDATE.txt\"}",
+		"desk/node_modules/d/LICENSE":            "Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\"\r\n",
+		"desk/node_modules/d/NOTICE":             "notice\n",
+		"desk/node_modules/e/package.json":       "{\"name\":\"e\",\"version\":\"1.0.0\",\"license\":\"unmatched text\"}",
+		"desk/node_modules/e/COPYING":            "GNU GENERAL PUBLIC LICENSE\nVersion 2, test\n",
+		"desk/node_modules/f/package.json":       "{\"name\":\"f\",\"version\":\"1.0.0\",\"private\":true,\"license\":\"MIT\"}",
+		"desk/node_modules/g/package.json":       "{\"name\":\"g\",\"version\":\"1.0.0\"}",
+		"desk/node_modules/g/Readme.md":          "# G\n\nA report uses MIT terms.\n",
+		"desk/node_modules/g/LICENSE":            "ISC\n",
+		"desk/node_modules/h/package.json":       "{\"name\":\"h\",\"version\":\"1.0.0\",\"license\":\"https://example.org/terms\"}",
+		"desk/node_modules/i/package.json":       "{\"name\":\"i\",\"version\":\"1.0.0\",\"license\":\"unmatched\"}",
+		"desk/node_modules/dev/package.json":     "{\"name\":\"dev\",\"version\":\"1.0.0\",\"license\":\"ISC\",\"author\":{\"mail\":\"dev@example.org\",\"web\":\"https://dev.example\"}}",
+		"desk/node_modules/extra/package.json":   "{\"name\":\"extra\",\"version\":\"1.0.0\",\"license\":\"BSD-2-Clause\"}",
+		"layout.json":                            "{\"name\":\"none\",\"description\":\"n/a\",\"licenseModified\":\"no\",\"path\":false,\"licenseText\":\"none\",\"copyright\":\"none\"}",
 	}
-	dir := filepath.Join(root, "fixture")
-	if err := os.MkdirAll(filepath.Join(dir, "node_modules"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		args   []string
-		status int
-		stderr string
-	}{{[]string{"--version"}, 1, "25.0.1\n"}, {nil, 0, ""}} {
-		c := exec.Command(bin, tc.args...)
-		c.Dir = dir
-		var out, errout bytes.Buffer
-		c.Stdout = &out
-		c.Stderr = &errout
-		err := c.Run()
-		status := 0
-		if err != nil {
-			if e, ok := err.(*exec.ExitError); ok {
-				status = e.ExitCode()
-			} else {
-				t.Fatal(err)
-			}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
 		}
-		if status != tc.status || errout.String() != tc.stderr || (len(tc.args) > 0 && out.Len() != 0) {
-			t.Fatalf("%v: status %d stdout %q stderr %q", tc.args, status, out.String(), errout.String())
-		}
-	}
-	childPath := filepath.Join(dir, "node_modules", "child", "package.json")
-	if err := os.MkdirAll(filepath.Dir(childPath), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(childPath, []byte(`{"name":"child","version":"1.0.0","license":"ISC"}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(bin)
-	c.Dir = dir
-	var out, errout bytes.Buffer
-	c.Stdout = &out
-	c.Stderr = &errout
-	err := c.Run()
-	want := "├─ child@1.0.0\n│  ├─ licenses: ISC\n│  └─ path: " + filepath.Join(dir, "node_modules", "child") + "\n└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: " + dir + "\n\n"
-	if err != nil || out.String() != want || errout.Len() != 0 {
-		t.Fatalf("main scan: %v %q %q", err, out.String(), errout.String())
-	}
-}
-
-func TestExecutableInvocation(t *testing.T) {
-	root := t.TempDir()
-	bin := filepath.Join(root, "license-checker")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/license-checker")
-	build.Dir = "../.."
-	if b, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", b, err)
-	}
-	dir := filepath.Join(root, "fixture")
-	if err := os.MkdirAll(filepath.Join(dir, "node_modules"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","version":"1.0.0","license":"MIT","dependencies":{}}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(bin)
-	c.Dir = dir
-	var out, errout bytes.Buffer
-	c.Stdout = &out
-	c.Stderr = &errout
-	err := c.Run()
-	want := "└─ fixture@1.0.0\n   ├─ licenses: MIT\n   └─ path: " + dir + "\n\n"
-	if err != nil || out.String() != want || errout.Len() != 0 {
-		t.Fatalf("exit %v stdout %q stderr %q", err, out.String(), errout.String())
-	}
-	scan := filepath.Join(root, "scan")
-	createRealisticFixture(t, scan)
-	c = exec.Command(bin)
-	c.Dir = scan
-	out.Reset()
-	errout.Reset()
-	c.Stdout = &out
-	c.Stderr = &errout
-	if err = c.Run(); err != nil || errout.Len() != 0 {
-		t.Fatalf("realistic scan: %v stdout %q stderr %q", err, out.String(), errout.String())
-	}
-	expectedTree := strings.ReplaceAll(realisticTree, "<scan>", scan)
-	if out.String() != expectedTree {
-		t.Errorf("realistic tree mismatch\ngot: %q\nwant: %q", out.String(), expectedTree)
-	}
-	ids := []string{"alpha@1.0.0", "app@1.0.0", "beta@1.0.0", "deep@1.0.0", "devtool@1.0.0", "gamma@1.0.0", "kappa@1.0.0", "letter@1.0.0", "local@1.0.0", "mono@1.0.0", "shared@1.0.0", "spare@1.0.0", "theta@1.0.0"}
-	last := -1
-	for _, id := range ids {
-		if strings.Count(out.String(), id) != 1 {
-			t.Fatalf("ID %s not unique: %q", id, out.String())
-		}
-		pos := strings.Index(out.String(), id)
-		if pos <= last {
-			t.Fatalf("ID order %s: %q", id, out.String())
-		}
-		last = pos
-	}
-	for _, tc := range []struct{ id, license string }{{"gamma@1.0.0", "UNLICENSED"}, {"theta@1.0.0", "ISC*"}} {
-		start := strings.Index(out.String(), tc.id)
-		section := out.String()[start:]
-		if end := strings.Index(section, "\n├─ "); end >= 0 {
-			section = section[:end]
-		}
-		if end := strings.Index(section, "\n└─ "); end >= 0 {
-			section = section[:end]
-		}
-		if !strings.Contains(section, "licenses: "+tc.license) {
-			t.Fatalf("%s missing license %s: %q", tc.id, tc.license, section)
-		}
-	}
-
-}
-
-const realisticTree = "├─ alpha@1.0.0\n│  ├─ licenses: MIT OR ISC\n│  ├─ repository: https://code.example/alpha\n│  ├─ url: https://author.example\n│  ├─ publisher: A. Dev\n│  ├─ email: a@example.org\n│  ├─ path: <scan>/node_modules/alpha\n│  ├─ licenseFile: <scan>/node_modules/alpha/LICENSE\n│  └─ noticeFile: <scan>/node_modules/alpha/NOTICE.txt\n├─ app@1.0.0\n│  ├─ licenses: MIT\n│  └─ path: <scan>\n├─ beta@1.0.0\n│  ├─ licenses\n│  │  ├─ 0: BSD-3-Clause\n│  │  ├─ 1: Public Domain\n│  │  └─ 2: MIT\n│  ├─ url: https://beta.example\n│  └─ path: <scan>/node_modules/beta\n├─ deep@1.0.0\n│  ├─ licenses: BSD-3-Clause\n│  └─ path: <scan>/node_modules/alpha/node_modules/deep\n├─ devtool@1.0.0\n│  ├─ licenses: ISC\n│  └─ path: <scan>/node_modules/devtool\n├─ gamma@1.0.0\n│  ├─ licenses: UNLICENSED\n│  ├─ private: true\n│  └─ path: <scan>/node_modules/gamma\n├─ kappa@1.0.0\n│  ├─ licenses: Apache*\n│  ├─ path: <scan>/node_modules/kappa\n│  └─ licenseFile: <scan>/node_modules/kappa/README.md\n├─ letter@1.0.0\n│  ├─ licenses: Custom: MY-LICENSE.md\n│  └─ path: <scan>/node_modules/letter\n├─ local@1.0.0\n│  ├─ licenses: MIT*\n│  ├─ path: <scan>/node_modules/local\n│  └─ licenseFile: <scan>/node_modules/local/LICENSE\n├─ mono@1.0.0\n│  ├─ licenses: UNKNOWN\n│  └─ path: <scan>/node_modules/mono\n├─ shared@1.0.0\n│  ├─ licenses: ISC\n│  └─ path: <scan>/node_modules/shared\n├─ spare@1.0.0\n│  ├─ licenses: Public Domain\n│  └─ path: <scan>/node_modules/spare\n└─ theta@1.0.0\n   ├─ licenses: ISC*\n   └─ path: <scan>/node_modules/theta\n\n"
-
-func TestLicenseStagesBinding(t *testing.T) {
-	s := newLicenseStages()
-	for _, c := range []struct{ in, out string }{{"MIT OR ISC", "MIT OR ISC"}, {"The ISC License MIT", "ISC*"}} {
-		v, err := s.Classifier.Classify(jsvalue.NewValue(c.in))
-		if err != nil || v.Data != c.out {
-			t.Fatal(v, err)
-		}
-	}
-	for _, c := range []struct{ in, out []string }{{[]string{"COPYING", "LICENSE"}, []string{"LICENSE", "COPYING"}}, {[]string{"COPYING", "LICENCE.txt", "LICENSE-MIT", "LICENSE", "README.md", "license-other.txt", "LICENCE-APACHE", "unrelated"}, []string{"LICENSE", "LICENSE-MIT", "LICENCE.txt", "LICENCE-APACHE", "COPYING", "README.md"}}} {
-		if got := s.Candidates.Select(c.in); !reflect.DeepEqual(got, c.out) {
-			t.Fatal(got)
-		}
-	}
-}
-func TestLicenseStageConstruction(t *testing.T) {
-	count := 0
-	factory := func() licenseStages { count++; return newLicenseStages() }
-	var out, errout bytes.Buffer
-	runWithStages([]string{"--help"}, &out, &errout, factory)
-	runWithStages([]string{"--version"}, &out, &errout, factory)
-	if count != 0 {
-		t.Fatal(count)
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"example","version":"1.0.0","license":"MIT"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	errout.Reset()
-	if status := runWithStages([]string{"--start", dir, "--json"}, &out, &errout, factory); status != 0 {
-		t.Fatalf("status %d: %s", status, errout.String())
-	}
-	if count != 1 {
-		t.Fatal(count)
-	}
-}
-
-func TestF007ExecutableExamples(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "license-checker")
-	build := exec.Command("go", "build", "-o", bin, ".")
-	if b, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("build: %s %v", b, e)
-	}
-	scan := f006Fixture(t)
-	empty := t.TempDir()
-	run := func(dir string, args ...string) (string, string, int) {
-		t.Helper()
-		cmd := exec.Command(bin, append([]string{"--start", dir, "--json", "--no-color"}, args...)...)
-		cmd.Env = append(os.Environ(), "DEBUG=", "FORCE_COLOR=0")
-		var out, errout bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &errout
-		e := cmd.Run()
-		code := 0
-		if e != nil {
-			if x, ok := e.(*exec.ExitError); ok {
-				code = x.ExitCode()
-			} else {
-				t.Fatal(e)
-			}
-		}
-		return out.String(), errout.String(), code
-	}
-	assert := func(dir string, args []string, wout, werr string, code int) {
-		t.Helper()
-		o, e, c := run(dir, args...)
-		if o != wout || e != werr || c != code {
-			t.Errorf("%v: stdout %q stderr %q exit %d; want %q %q %d", args, o, e, c, wout, werr, code)
-		}
-	}
-	base := []string{"--relativeLicensePath", "--customPath", filepath.Join(scan, "format.json")}
-	assert(empty, nil, "{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
-	assert(empty, []string{"--exclude", "MIT,\ufeff,BSD"}, "", "Error: Invalid argument. Expected non-empty string.\n", 1)
-	assert(empty, []string{"--exclude", "MIT,\u0085,BSD"}, "{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
-	assert(scan, append(append([]string{}, base...), "--onlyunknown", "--packages", "missing@1.0.0"), "{}\n\n", "", 0)
-	assert(scan, append(append([]string{}, base...), "--exclude", ","), "", "TypeError: Cannot read properties of null (reading 'map')\n", 1)
-	assert(scan, append(append([]string{}, base...), "--exclude", "MIT, ,BSD"), "", "Error: Invalid argument. Expected non-empty string.\n", 1)
-	assert(scan, append(append([]string{}, base...), "--exclude", "Public Domain"), "", "TypeError: Cannot read properties of null (reading 'type')\n", 1)
-	beta := filepath.Join(scan, "node_modules/beta/package.json")
-	if err := os.WriteFile(beta, []byte("{\"name\":\"beta\",\"version\":\"1.0.0\",\"url\":{\"web\":\"https://beta.example\"},\"licenses\":[\"ISC\",42]}\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	assert(scan, append(append([]string{}, base...), "--exclude", "MIT"), "", "TypeError: Cannot read properties of undefined (reading 'indexOf')\n", 1)
-	for _, name := range []string{"kappa", "local", "mono", "theta"} {
-		p := filepath.Join(scan, "node_modules", name, "package.json")
-		if err := os.WriteFile(p, []byte(fmt.Sprintf("{\"name\":%q,\"version\":\"1.0.0\",\"license\":\"MIT\"}\n", name)), 0644); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	assert(scan, append(append([]string{}, base...), "--onlyunknown"), "{}\n\n", "Found error\nError: No packages found in this path..\n", 0)
+	dir := filepath.Join(root, "desk")
+	if err := os.MkdirAll(filepath.Join(dir, "node_modules", "e", "LICENSE"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+func TestMainProcessVersion(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "license-checker")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %s %v", out, err)
+	}
+	cmd := exec.Command(binary, "--version")
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || stdout.Len() != 0 || stderr.String() != "25.0.1\n" {
+		t.Fatalf("stdout=%q stderr=%q error=%v", stdout.String(), stderr.String(), err)
+	}
 }
 
-func TestF008PolicyWiring(t *testing.T) {
-	var out, stderr bytes.Buffer
-	count := 0
-	factory := func() licenseStages { count++; return newLicenseStages() }
-	if code := runWithStages([]string{"--failOn", "MIT", "--onlyAllow", "ISC"}, &out, &stderr, factory); code != 1 || out.String() != "" || stderr.String() != "--failOn and --onlyAllow can not be used at the same time. Choose one or the other.\n" || count != 0 {
-		t.Fatal(code, out.String(), stderr.String(), count)
+func TestRealisticFixtureHandoff(t *testing.T) {
+	dir := makeRealisticFixture(t)
+	layout := filepath.Join(filepath.Dir(dir), "layout.json")
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", dir, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout}, Cwd: dir}
+	var stdout, stderr bytes.Buffer
+	r := run(inv, &stdout, &stderr)
+	if r.Terminal || r.Options == nil {
+		t.Fatal(r)
 	}
-	out.Reset()
-	stderr.Reset()
-	if code := runWithStages([]string{"--help", "--failOn", "MIT", "--onlyAllow", "ISC"}, &out, &stderr, factory); code != 0 || out.String() != "" || stderr.String() != helpText || count != 0 {
-		t.Fatal(code, out.String(), stderr.String(), count)
+	want := []string{"start", "color", "json", "relativeLicensePath", "customPath", "direct"}
+	if !reflect.DeepEqual(r.Options.Keys(), want) {
+		t.Fatal(r.Options.Keys())
 	}
+	for _, tc := range []struct{ key, want string }{{"start", dir}, {"color", "false"}, {"json", "true"}, {"relativeLicensePath", "true"}, {"customPath", layout}, {"direct", "Infinity"}} {
+		v, _ := r.Options.Get(tc.key)
+		if got := jsvalue.ToString(v); got != tc.want {
+			t.Fatalf("%s: %q != %q", tc.key, got, tc.want)
+		}
+	}
+	if stdout.String() != specJSON+"\n" || stderr.Len() != 0 {
+		t.Fatal(stdout.String(), stderr.String())
+	}
+}
+
+func TestRealisticFixtureComplete(t *testing.T) {
+	dir := makeRealisticFixture(t)
+	root := filepath.Dir(dir)
+	if filepath.Base(dir) != "desk" {
+		t.Fatal(dir)
+	}
+	want := map[string]string{
+		"desk/package.json":                      "{\"name\":\"desk\",\"version\":\"v1.0.0\",\"repository\":\"org/desk\",\"author\":\"Ada <ada@example.org> (https://ada.example)\",\"url\":{\"web\":\"https://desk.example\"},\"license\":\"MIT OR ISC\",\"dependencies\":{\"@team/a\":\"1.x\",\"b\":\"1.x\",\"c\":\"1.x\",\"d\":\"1.x\",\"e\":\"1.x\",\"f\":\"1.x\",\"g\":\"1.x\",\"h\":\"1.x\",\"i\":\"1.x\",\"missing\":\"1.x\"},\"devDependencies\":{\"dev\":\"1.x\"},\"optionalDependencies\":{\"opt\":\"1.x\"}}",
+		"desk/node_modules/@team/a/package.json": "{\"name\":\"@team/a\",\"version\":\"1.0.0\",\"license\":{\"name\":\"ISC\"},\"url\":{\"web\":\"https://a.example\"},\"dependencies\":{\"b\":\"1.x\"}}",
+		"desk/node_modules/b/package.json":       "{\"name\":\"b\",\"version\":\"1.0.0\",\"licenses\":[{\"type\":\"BSD-3-Clause\",\"name\":\"ignore\"}, \"MIT\"],\"description\":\"B data\"}",
+		"desk/node_modules/c/package.json":       "{\"name\":\"c\",\"version\":\"1.0.0\",\"licenses\":[{\"type\":\"Public Domain\"}]}",
+		"desk/node_modules/d/package.json":       "{\"name\":\"d\",\"version\":\"1.0.0\",\"license\":\"See license in NOT-A-CANDIDATE.txt\"}",
+		"desk/node_modules/d/LICENSE":            "Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\"\r\n",
+		"desk/node_modules/d/NOTICE":             "notice\n",
+		"desk/node_modules/e/package.json":       "{\"name\":\"e\",\"version\":\"1.0.0\",\"license\":\"unmatched text\"}",
+		"desk/node_modules/e/COPYING":            "GNU GENERAL PUBLIC LICENSE\nVersion 2, test\n",
+		"desk/node_modules/f/package.json":       "{\"name\":\"f\",\"version\":\"1.0.0\",\"private\":true,\"license\":\"MIT\"}",
+		"desk/node_modules/g/package.json":       "{\"name\":\"g\",\"version\":\"1.0.0\"}",
+		"desk/node_modules/g/Readme.md":          "# G\n\nA report uses MIT terms.\n",
+		"desk/node_modules/g/LICENSE":            "ISC\n",
+		"desk/node_modules/h/package.json":       "{\"name\":\"h\",\"version\":\"1.0.0\",\"license\":\"https://example.org/terms\"}",
+		"desk/node_modules/i/package.json":       "{\"name\":\"i\",\"version\":\"1.0.0\",\"license\":\"unmatched\"}",
+		"desk/node_modules/dev/package.json":     "{\"name\":\"dev\",\"version\":\"1.0.0\",\"license\":\"ISC\",\"author\":{\"mail\":\"dev@example.org\",\"web\":\"https://dev.example\"}}",
+		"desk/node_modules/extra/package.json":   "{\"name\":\"extra\",\"version\":\"1.0.0\",\"license\":\"BSD-2-Clause\"}",
+		"layout.json":                            "{\"name\":\"none\",\"description\":\"n/a\",\"licenseModified\":\"no\",\"path\":false,\"licenseText\":\"none\",\"copyright\":\"none\"}",
+	}
+	got := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			t.Fatalf("nonregular %s", path)
+		}
+		rel, e := filepath.Rel(root, path)
+		if e != nil {
+			return e
+		}
+		b, e := os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		got[filepath.ToSlash(rel)] = string(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 18 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("fixture differs: got %#v", got)
+	}
+	contents, err := os.ReadDir(filepath.Join(dir, "node_modules", "e", "LICENSE"))
+	if err != nil || len(contents) != 0 {
+		t.Fatalf("license directory: %v %v", contents, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "node_modules", "missing")); !os.IsNotExist(err) {
+		t.Fatalf("missing dependency: %v", err)
+	}
+}
+
+func TestRunCustomLayout(t *testing.T) {
 	dir := t.TempDir()
-	if e := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"a","version":"1.0.0","license":"MIT"}`), 0600); e != nil {
+	p := filepath.Join(dir, "layout.json")
+	data := `{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}`
+	if e := os.WriteFile(p, []byte(data), 0600); e != nil {
 		t.Fatal(e)
 	}
-	opts := jsvalue.NewObject()
-	opts.Set("start", jsvalue.NewValue(dir))
-	opts.Set("json", jsvalue.NewValue(true))
-	opts.Set("failOn", jsvalue.NewValue(42))
-	out.Reset()
-	stderr.Reset()
-	if code := runNormalWithStages(opts, &out, &stderr, factory); code != 1 || out.String() != "" || stderr.String() != "TypeError: checker.split is not a function\n" || count != 0 {
-		t.Fatal(code, out.String(), stderr.String(), count)
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--customPath", p}, Cwd: dir}
+	var stdout, stderr bytes.Buffer
+	r := run(inv, &stdout, &stderr)
+	keys := []string{"name", "description", "licenseModified", "path", "licenseText", "copyright"}
+	values := []jsvalue.Value{jsvalue.String("none"), jsvalue.String("n/a"), jsvalue.String("no"), jsvalue.Bool(false), jsvalue.String("none"), jsvalue.String("none")}
+	if r.Status != 0 || r.Terminal || r.Layout.Kind != jsvalue.ObjectKind || !reflect.DeepEqual(r.Layout.Object.Keys(), keys) || stdout.String() != "\n" || stderr.String() != "Found error\nError: No packages found in this path..\n" {
+		t.Fatal(r, stdout.String(), stderr.String())
 	}
-	opts.Set("onlyAllow", jsvalue.NewValue("ISC"))
-	opts.Set("failOn", jsvalue.NewValue(" ; "))
-	out.Reset()
-	stderr.Reset()
-	if code := runNormalWithStages(opts, &out, &stderr, factory); code != 0 || stderr.String() != "" || !strings.Contains(out.String(), `"licenses": "MIT"`) {
-		t.Fatal(code, out.String(), stderr.String())
+	for i, k := range keys {
+		v, _ := r.Layout.Object.Get(k)
+		if !reflect.DeepEqual(v, values[i]) {
+			t.Fatal(k, v)
+		}
 	}
-	opts.Set("failOn", jsvalue.NewValue("MIT"))
+	stdout.Reset()
+	stderr.Reset()
+	inv.Argv = []string{"node", "license-checker", "-h", "--customPath", p}
+	r = run(inv, &stdout, &stderr)
+	if !r.Terminal || r.Status != 0 || r.Layout.Kind != jsvalue.UndefinedKind || stdout.Len() != 0 || stderr.String() != expectedHelp {
+		t.Fatal(r, stdout.String(), stderr.String())
+	}
+}
+
+func TestExecutableCustomLayout(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "license-checker")
+	if out, e := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); e != nil {
+		t.Fatalf("build: %s %v", out, e)
+	}
+	p := filepath.Join(dir, "layout.json")
+	if e := os.WriteFile(p, []byte(`{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}`), 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		err    string
+		stdout string
+	}{{"layout", []string{"--customPath", p}, "Found error\nError: No packages found in this path..\n", "\n"}, {"help", []string{"-vh", "--failOn", "MIT", "--onlyAllow", "ISC"}, expectedHelp, ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(binary, tc.args...)
+			cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
+			var out, stderr bytes.Buffer
+			cmd.Stdout = &out
+			cmd.Stderr = &stderr
+			if e := cmd.Run(); e != nil || out.String() != tc.stdout || stderr.String() != tc.err {
+				t.Fatalf("error %v stdout %q stderr %q", e, out.String(), stderr.String())
+			}
+		})
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if e := syscall.Mkfifo(fifo, 0600); e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "-h", "--customPath", fifo)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if e := cmd.Run(); e != nil || stdout.Len() != 0 || stderr.String() != expectedHelp {
+		t.Fatalf("help must not open FIFO: %v %q %q", e, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunBindsEvidenceCollector(t *testing.T) {
+	root := makeRealisticFixture(t)
+	var out, stderr bytes.Buffer
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--customPath", filepath.Join(filepath.Dir(root), "layout.json"), "--relativeLicensePath"}, Cwd: root}
+	r := run(inv, &out, &stderr)
+	if r.Terminal || r.Collect == nil || out.String() != specTree+"\n" || stderr.Len() != 0 {
+		t.Fatal(r, out.String(), stderr.String())
+	}
+	pkg := jsvalue.NewObject()
+	pkg.Set("path", jsvalue.String(filepath.Join(root, "node_modules", "d")))
+	pkg.Set("license", jsvalue.String("See license in NOT-A-CANDIDATE.txt"))
+	pkg.Set("readme", jsvalue.String("ERROR: No README data found!"))
+	fields := jsvalue.NewObject()
+	fields.Set("licenses", jsvalue.String("UNKNOWN"))
+	fields.Set("licenseText", jsvalue.String("none"))
+	fields.Set("copyright", jsvalue.String("none"))
+	if err := r.Collect(evidence.Input{Package: pkg, Root: root, Relative: true, Custom: true}, fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ key, want string }{{"licenses", "Apache*"}, {"licenseFile", "node_modules/d/LICENSE"}, {"noticeFile", "node_modules/d/NOTICE"}, {"licenseText", "Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\""}, {"copyright", "Copyright D. Second line*"}} {
+		v, ok := fields.Get(c.key)
+		if !ok || v.Kind != jsvalue.StringKind || v.Text != c.want {
+			t.Fatalf("%s: %#v want %q", c.key, v, c.want)
+		}
+	}
+	called := false
+	inv.Argv = []string{"node", "license-checker", "--help"}
 	out.Reset()
 	stderr.Reset()
-	if code := runNormalWithStages(opts, &out, &stderr, factory); code != 1 || out.String() != "" || stderr.String() != "Found license defined by the --failOn flag: \"MIT\". Exiting.\n" {
-		t.Fatal(code, out.String(), stderr.String())
+	r = runWithCollector(inv, &out, &stderr, func() evidence.Collector { called = true; return evidence.Collector{FS: localfs.OS{}} })
+	if !r.Terminal || called || r.Collect != nil || out.Len() != 0 || stderr.String() != expectedHelp {
+		t.Fatal(r, called, out.String(), stderr.String())
+	}
+}
+
+func TestEvidenceExecutable(t *testing.T) {
+	root := makeRealisticFixture(t)
+	binary := filepath.Join(t.TempDir(), "license-checker")
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %s %v", output, err)
+	}
+	layout := filepath.Join(filepath.Dir(root), "layout.json")
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		stderr string
+		stdout string
+	}{
+		{"layout and evidence fixture", []string{"--customPath", layout, "--relativeLicensePath"}, "", specTree + "\n"},
+		{"help before policy", []string{"-vh", "--failOn", "MIT", "--onlyAllow", "ISC"}, expectedHelp, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(binary, tc.args...)
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			if err != nil || stdout.String() != tc.stdout || stderr.String() != tc.stderr {
+				t.Fatalf("error %v stdout %q stderr %q", err, stdout.String(), stderr.String())
+			}
+		})
+	}
+	testEvidenceManifestFailures(t, binary)
+	testEvidenceInjectedFailures(t)
+	testEvidenceRealPermissions(t, binary)
+}
+
+func TestNewEvidenceCollector(t *testing.T) {
+	root := makeRealisticFixture(t)
+	pkg := jsvalue.NewObject()
+	pkg.Set("path", jsvalue.String(filepath.Join(root, "node_modules", "d")))
+	pkg.Set("license", jsvalue.String("See license in NOT-A-CANDIDATE.txt"))
+	pkg.Set("readme", jsvalue.String("ERROR: No README data found!"))
+	fields := jsvalue.NewObject()
+	fields.Set("licenses", jsvalue.String("UNKNOWN"))
+	c := newEvidenceCollector()
+	if err := c.Collect(evidence.Input{Package: pkg, Root: root, Relative: true, Custom: true}, fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ k, w string }{{"licenses", "Apache*"}, {"licenseFile", "node_modules/d/LICENSE"}, {"noticeFile", "node_modules/d/NOTICE"}, {"licenseText", "Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\""}, {"copyright", "Copyright D. Second line*"}} {
+		v, ok := fields.Get(tc.k)
+		if !ok || v.Text != tc.w {
+			t.Fatal(tc.k, v)
+		}
+	}
+}
+func TestRunWithCollectorDiscoversFatal(t *testing.T) {
+	root := makeRealisticFixture(t)
+	d := filepath.Join(root, "node_modules", "d", "package.json")
+	if err := os.WriteFile(d, []byte(`{"name":"d","licenses":[null]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root}, Cwd: root}
+	r := runWithCollector(inv, &stdout, &stderr, newEvidenceCollector)
+	if r.Status != 1 || stdout.Len() != 0 || stderr.String() != "TypeError: Cannot read properties of null (reading 'type')\n" {
+		t.Fatal(r, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	called := false
+	inv.Argv = []string{"node", "license-checker", "-h"}
+	r = runWithCollector(inv, &stdout, &stderr, func() evidence.Collector { called = true; return evidence.Collector{FS: localfs.OS{}} })
+	if r.Status != 0 || !r.Terminal || called || stdout.Len() != 0 || stderr.String() != expectedHelp {
+		t.Fatal(r, called, stdout.String(), stderr.String())
+	}
+}
+func TestRunDiscoversTypedLicenseFailure(t *testing.T) {
+	root := makeRealisticFixture(t)
+	manifest := filepath.Join(root, "node_modules", "d", "package.json")
+	if err := os.WriteFile(manifest, []byte(`{"name":"d","license":{"type":7}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root}, Cwd: root}
+	r := run(inv, &stdout, &stderr)
+	if r.Status != 1 || stdout.Len() != 0 || stderr.String() != "TypeError: str.replace is not a function\n" {
+		t.Fatal(r, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	inv.Argv = []string{"node", "license-checker", "-vh", "--failOn", "MIT", "--onlyAllow", "ISC"}
+	r = run(inv, &stdout, &stderr)
+	if r.Status != 0 || !r.Terminal || stdout.Len() != 0 || stderr.String() != expectedHelp {
+		t.Fatal(r, stdout.String(), stderr.String())
+	}
+}
+func TestMainEarlyExitProcesses(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "license-checker")
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %s %v", output, err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+		code int
+	}{{"version", []string{"--version"}, "25.0.1\n", 1}, {"help", []string{"-h"}, expectedHelp, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(binary, tc.args...)
+			cmd.Dir = dir
+			cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			code := 0
+			if err != nil {
+				exit, ok := err.(*exec.ExitError)
+				if !ok {
+					t.Fatal(err)
+				}
+				code = exit.ExitCode()
+			}
+			if code != tc.code || stdout.Len() != 0 || stderr.String() != tc.want {
+				t.Fatal(code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func testEvidenceManifestFailures(t *testing.T, binary string) {
+	t.Helper()
+	for _, tc := range []struct{ name, manifest, want string }{
+		{"numeric object license", `{"name":"d","license":{"type":7}}`, "TypeError: str.replace is not a function\n"},
+		{"null license array", `{"name":"d","licenses":[null]}`, "TypeError: Cannot read properties of null (reading 'type')\n"},
+		{"numeric array license", `{"name":"d","licenses":[{"type":7}]}`, "TypeError: moduleInfo.licenses.indexOf is not a function\n"},
+		{"numeric readme", `{"name":"d","readme":7,"description":"Present"}`, "TypeError: json.readme.toLowerCase is not a function\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := makeRealisticFixture(t)
+			if err := os.WriteFile(filepath.Join(root, "node_modules", "d", "package.json"), []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(binary, "--customPath", filepath.Join(filepath.Dir(root), "layout.json"), "--relativeLicensePath")
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || stdout.Len() != 0 || stderr.String() != tc.want {
+				t.Fatalf("err=%v stdout=%q stderr=%q want=%q", err, stdout.String(), stderr.String(), tc.want)
+			}
+		})
+	}
+}
+
+type evidenceFaultFS struct {
+	localfs.OS
+	root, mode string
+}
+
+const virtualRoot = "/audit/desk"
+
+func (f evidenceFaultFS) physical(path string) string {
+	rel, err := filepath.Rel(virtualRoot, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return path
+	}
+	return filepath.Join(f.root, rel)
+}
+func (f evidenceFaultFS) Exists(path string) bool { return f.OS.Exists(f.physical(path)) }
+func (f evidenceFaultFS) ReadFile(path string) ([]byte, error) {
+	if f.mode == "readme-denied" && path == virtualRoot+"/node_modules/g/README.md" {
+		return nil, syscall.EACCES
+	}
+	if f.mode == "license-denied" && path == virtualRoot+"/node_modules/d/LICENSE" {
+		return nil, syscall.EACCES
+	}
+	return f.OS.ReadFile(f.physical(path))
+}
+func (f evidenceFaultFS) ReadDir(path string) ([]string, error) {
+	if f.mode == "scandir-denied" && path == virtualRoot+"/node_modules/d" {
+		return nil, syscall.EACCES
+	}
+	return f.OS.ReadDir(f.physical(path))
+}
+func (f evidenceFaultFS) Lstat(path string) (os.FileInfo, error) {
+	if f.mode == "notice-vanished" && path == virtualRoot+"/node_modules/d/NOTICE" {
+		return nil, syscall.ENOENT
+	}
+	return f.OS.Lstat(f.physical(path))
+}
+func (f evidenceFaultFS) Realpath(path string) (string, error) {
+	p, err := f.OS.Realpath(f.physical(path))
+	if err != nil {
+		return "", err
+	}
+	base, err := f.OS.Realpath(f.root)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(base, p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(virtualRoot, rel), nil
+}
+
+func testEvidenceInjectedFailures(t *testing.T) {
+	t.Helper()
+	for _, tc := range []struct{ mode, want string }{
+		{"readme-denied", "Error: EACCES: permission denied, open '/audit/desk/node_modules/g/README.md'\n"},
+		{"readme-directory", "Error: EISDIR: illegal operation on a directory, read\n"},
+		{"scandir-denied", "Error: EACCES: permission denied, scandir '/audit/desk/node_modules/d'\n"},
+		{"notice-vanished", "Error: ENOENT: no such file or directory, lstat '/audit/desk/node_modules/d/NOTICE'\n"},
+		{"license-denied", "Error: EACCES: permission denied, open '/audit/desk/node_modules/d/LICENSE'\n"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			root := makeRealisticFixture(t)
+			if strings.HasPrefix(tc.mode, "readme-") {
+				g := filepath.Join(root, "node_modules", "g")
+				if err := os.Remove(filepath.Join(g, "Readme.md")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(g, "package.json"), []byte(`{"name":"g","readme":"ERROR: No README data found!"}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				readme := filepath.Join(g, "README.md")
+				if tc.mode == "readme-directory" {
+					if err := os.Mkdir(readme, 0700); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(readme, []byte("ISC\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			filesystem := evidenceFaultFS{root: root, mode: tc.mode}
+			var stdout, stderr bytes.Buffer
+			inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", virtualRoot, "--customPath", filepath.Join(filepath.Dir(root), "layout.json"), "--relativeLicensePath"}, Cwd: virtualRoot}
+			r := runWithCollector(inv, &stdout, &stderr, func() evidence.Collector { return evidence.Collector{FS: filesystem} })
+			if r.Status != 1 || stdout.Len() != 0 || stderr.String() != tc.want {
+				t.Fatalf("status=%d stdout=%q stderr=%q want=%q", r.Status, stdout.String(), stderr.String(), tc.want)
+			}
+		})
+	}
+}
+
+func testEvidenceRealPermissions(t *testing.T, binary string) {
+	t.Helper()
+	t.Run("real denied README", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can bypass mode permissions")
+		}
+		root := makeRealisticFixture(t)
+		g := filepath.Join(root, "node_modules", "g")
+		if err := os.Remove(filepath.Join(g, "Readme.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(g, "package.json"), []byte(`{"name":"g","readme":"ERROR: No README data found!"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		readme := filepath.Join(g, "README.md")
+		if err := os.WriteFile(readme, []byte("ISC\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(readme, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(readme, 0600)
+		cmd := exec.Command(binary, "--customPath", filepath.Join(filepath.Dir(root), "layout.json"), "--relativeLicensePath")
+		cmd.Dir = root
+		cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		canonicalRoot, resolveErr := filepath.EvalSymlinks(root)
+		if resolveErr != nil {
+			t.Fatal(resolveErr)
+		}
+		want := "Error: EACCES: permission denied, open '" + filepath.Join(canonicalRoot, "node_modules", "g", "README.md") + "'\n"
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || stdout.Len() != 0 || stderr.String() != want {
+			t.Fatalf("err=%v stdout=%q stderr=%q want=%q", err, stdout.String(), stderr.String(), want)
+		}
+	})
+	t.Run("real denied LICENSE", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can bypass mode permissions")
+		}
+		root := makeRealisticFixture(t)
+		license := filepath.Join(root, "node_modules", "d", "LICENSE")
+		if err := os.Chmod(license, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(license, 0600)
+		cmd := exec.Command(binary, "--customPath", filepath.Join(filepath.Dir(root), "layout.json"), "--relativeLicensePath")
+		cmd.Dir = root
+		cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		canonicalRoot, resolveErr := filepath.EvalSymlinks(root)
+		if resolveErr != nil {
+			t.Fatal(resolveErr)
+		}
+		want := "Error: EACCES: permission denied, open '" + filepath.Join(canonicalRoot, "node_modules", "d", "LICENSE") + "'\n"
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || stdout.Len() != 0 || stderr.String() != want {
+			t.Fatalf("err=%v stdout=%q stderr=%q want=%q", err, stdout.String(), stderr.String(), want)
+		}
+	})
+}
+
+// deskJSON extracts the selected desk row from the full SPEC JSON fixture.
+func deskJSON(t *testing.T) string {
+	t.Helper()
+	parsed := jsvalue.ParseJSON([]byte(specJSON))
+	value, _ := parsed.Object.Get("desk@1.0.0")
+	obj := jsvalue.NewObject()
+	obj.Set("desk@1.0.0", value)
+	s, e := jsvalue.Stringify(jsvalue.ObjectValue(obj))
+	if e != nil {
+		t.Fatal(e)
+	}
+	return s + "\n\n"
+}
+
+func TestRunF004(t *testing.T) {
+	root := makeRealisticFixture(t)
+	if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	layout := filepath.Join(filepath.Dir(root), "layout.json")
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout}, Cwd: root}
+	var out, stderr bytes.Buffer
+	r := run(inv, &out, &stderr)
+	if r.Status != 0 || r.Records == nil || !reflect.DeepEqual(r.Records.Keys(), []string{"desk@1.0.0"}) || out.String() != deskJSON(t) || stderr.Len() != 0 {
+		t.Fatal(r, out.String(), stderr.String())
+	}
+	row, _ := r.Records.Get("desk@1.0.0")
+	want := []struct{ k, v string }{{"licenses", "MIT OR ISC"}, {"repository", "https://github.com/org/desk"}, {"url", "https://ada.example"}, {"publisher", "Ada"}, {"email", "ada@example.org"}, {"name", "desk"}, {"description", "n/a"}, {"licenseModified", "no"}, {"licenseText", "none"}, {"copyright", "none"}}
+	if len(row.Keys()) != len(want) {
+		t.Fatal(row.Keys())
+	}
+	for i, x := range want {
+		v, _ := row.Get(x.k)
+		if row.Keys()[i] != x.k || v.Text != x.v {
+			t.Fatal(row.Keys(), x, v)
+		}
+	}
+	out.Reset()
+	stderr.Reset()
+	inv.Argv = []string{"node", "license-checker", "--start", filepath.Join(root, "package.json"), "--no-color", "--json"}
+	r = run(inv, &out, &stderr)
+	wantErr := "Error: ENOTDIR: not a directory, scandir '" + filepath.Join(root, "package.json") + "'\n"
+	if r.Status != 1 || out.Len() != 0 || stderr.String() != wantErr {
+		t.Fatal(r.Status, out.String(), stderr.String())
+	}
+	if err := os.WriteFile(layout, []byte("null"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	inv.Argv = []string{"node", "license-checker", "--start", root, "--customPath", layout}
+	r = run(inv, &out, &stderr)
+	if r.Status != 1 || out.Len() != 0 || stderr.String() != "TypeError: Cannot read properties of null (reading 'repository')\n" {
+		t.Fatal(r.Status, out.String(), stderr.String())
+	}
+}
+func TestExecutableF004(t *testing.T) {
+	root := makeRealisticFixture(t)
+	modules := filepath.Join(root, "node_modules")
+	layout := filepath.Join(filepath.Dir(root), "layout.json")
+	binary := filepath.Join(t.TempDir(), "license-checker")
+	if out, e := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); e != nil {
+		t.Fatalf("build: %s %v", out, e)
+	}
+	t.Run("full-fixture-resolver-debug", func(t *testing.T) {
+		canonicalRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binary, "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout)
+		cmd.Dir = root
+		cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH"), "NODE_DEBUG=read-installed"}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pid := cmd.Process.Pid
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("process: %v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		}
+		if stdout.String() != specJSON+"\n" {
+			t.Fatalf("unexpected stdout %q", stdout.String())
+		}
+		prefix := fmt.Sprintf("READ-INSTALLED %d: ", pid)
+		realpath := fmt.Sprintf("%srealpath(%q) = %q\n", prefix, root, canonicalRoot)
+		if !strings.Contains(stderr.String(), realpath) {
+			t.Fatalf("missing exact realpath call %q in %q", realpath, stderr.String())
+		}
+		for _, event := range []string{"next ", "find unmet parent=", "finding dep ", "unmet dep! ", "not extraneous "} {
+			if !strings.Contains(stderr.String(), prefix+event) {
+				t.Errorf("missing PID-qualified event %q", event)
+			}
+		}
+		if strings.Contains(stderr.String(), "RDS ") {
+			t.Fatalf("read-installed enabled RDS: %q", stderr.String())
+		}
+	})
+	if e := os.RemoveAll(modules); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.MkdirAll(modules, 0755); e != nil {
+		t.Fatal(e)
+	}
+	t.Run("ordered-debug-options", func(t *testing.T) {
+		for i := 0; i < 10; i++ {
+			cmd := exec.Command(binary, "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout)
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH"), "DEBUG=license-checker:log", "DEBUG_HIDE_DATE=1", "DEBUG_COLORS=yes", "debug_colors=no"}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			want := "license-checker:log scanning " + root + "\n" + deskJSON(t)
+			if err != nil || stdout.String() != want || stderr.Len() != 0 {
+				t.Fatalf("run %d: err=%v stdout=%q stderr=%q want=%q", i, err, stdout.String(), stderr.String(), want)
+			}
+		}
+	})
+	t.Run("empty-resolver-structured-lines", func(t *testing.T) {
+		canonicalRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binary, "--start", canonicalRoot, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout)
+		cmd.Dir = canonicalRoot
+		cmd.Env = []string{"HOME=" + canonicalRoot, "PATH=" + os.Getenv("PATH"), "NODE_DEBUG=read-installed"}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pid := cmd.Process.Pid
+		err = cmd.Wait()
+		if err != nil || stdout.String() != deskJSON(t) {
+			t.Fatalf("err=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		}
+		wantNext := fmt.Sprintf("READ-INSTALLED %d: next [] object null %s\n", pid, canonicalRoot)
+		wantRealpath := fmt.Sprintf("READ-INSTALLED %d: realpath(%q) = %q\n", pid, canonicalRoot, canonicalRoot)
+		for _, line := range []string{wantNext, wantRealpath} {
+			if !strings.Contains(stderr.String(), line) {
+				t.Errorf("missing exact line %q in %q", line, stderr.String())
+			}
+		}
+	})
+	t.Run("scoped-key-inspection", func(t *testing.T) {
+		original := t.TempDir()
+		dir, err := filepath.EvalSymlinks(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"name":"desk","version":"1.0.0","dependencies":{"@team/a":"1.x"}}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binary, "--start", dir, "--no-color", "--json", "--out", filepath.Join(t.TempDir(), "report"))
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH"), "NODE_DEBUG=read-installed"}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pid := cmd.Process.Pid
+		err = cmd.Wait()
+		want := fmt.Sprintf("READ-INSTALLED %d: { '@team/a': '1.x' }\n", pid)
+		if err != nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), want) {
+			t.Fatalf("err=%v stdout=%q stderr=%q missing=%q", err, stdout.String(), stderr.String(), want)
+		}
+	})
+	for _, tc := range []struct {
+		name, start string
+		debug, null bool
+		status      int
+	}{{"rds", root, true, false, 0}, {"quiet", root, false, false, 0}, {"regular-file", filepath.Join(root, "package.json"), false, false, 1}, {"null-layout", root, false, true, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.null {
+				if e := os.WriteFile(layout, []byte("null"), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			cmd := exec.Command(binary, "--start", tc.start, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout)
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+			if tc.debug {
+				cmd.Env = append(cmd.Env, "NODE_DEBUG=rds")
+			}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			if e := cmd.Start(); e != nil {
+				t.Fatal(e)
+			}
+			pid := cmd.Process.Pid
+			err := cmd.Wait()
+			code := 0
+			if err != nil {
+				e, ok := err.(*exec.ExitError)
+				if !ok {
+					t.Fatal(err)
+				}
+				code = e.ExitCode()
+			}
+			want := ""
+			if tc.debug {
+				want = fmt.Sprintf("RDS %d: dir=%q, kids=[]\nRDS %d: scopes=[]\n", pid, modules, pid)
+			} else if tc.name == "regular-file" {
+				want = "Error: ENOTDIR: not a directory, scandir '" + tc.start + "'\n"
+			} else if tc.null {
+				want = "TypeError: Cannot read properties of null (reading 'repository')\n"
+			}
+			wantOut := ""
+			if tc.status == 0 {
+				wantOut = deskJSON(t)
+			}
+			if code != tc.status || stdout.String() != wantOut || stderr.String() != want {
+				t.Fatalf("code=%d stdout=%q stderr=%q want=%q", code, stdout.String(), stderr.String(), want)
+			}
+		})
+	}
+}
+func TestNoEvidenceScanOrphan(t *testing.T) {
+	cmd := exec.Command("go", "list", "./...")
+	cmd.Dir = "../.."
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(out))
+	}
+	if strings.Contains(string(out), "theseus/license-checker/internal/evidencescan") {
+		t.Fatal(string(out))
+	}
+}
+func TestEnvironmentOrder(t *testing.T) {
+	for _, entries := range [][]string{{"DEBUG_COLORS=no", "debug_colors=yes"}, {"debug_colors=yes", "DEBUG_COLORS=no"}} {
+		env, order := captureEnvironment(entries)
+		if !reflect.DeepEqual(order, entries) || env["DEBUG_COLORS"] != "no" || env["debug_colors"] != "yes" {
+			t.Fatal(env, order)
+		}
+	}
+}
+func TestRunOrderedDebugOptions(t *testing.T) {
+	root := makeRealisticFixture(t)
+	if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	env := map[string]string{"DEBUG": "license-checker:log", "DEBUG_HIDE_DATE": "1", "DEBUG_COLORS": "yes", "debug_colors": "no"}
+	order := []string{"DEBUG=license-checker:log", "DEBUG_HIDE_DATE=1", "DEBUG_COLORS=yes", "debug_colors=no"}
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root, "--out", filepath.Join(t.TempDir(), "report")}, Cwd: root, Env: env, EnvOrder: order}
+	r := run(inv, &out, &stderr)
+	if r.Status != 0 || out.String() != "license-checker:log scanning "+root+"\n" || stderr.Len() != 0 {
+		t.Fatal(r.Status, out.String(), stderr.String())
+	}
+	out.Reset()
+	stderr.Reset()
+	inv.EnvOrder = []string{"DEBUG=license-checker:log", "DEBUG_HIDE_DATE=1", "debug_colors=no", "DEBUG_COLORS=yes"}
+	r = run(inv, &out, &stderr)
+	if r.Status != 0 || !strings.Contains(out.String(), "\x1b[") || stderr.Len() != 0 {
+		t.Fatal(r.Status, out.String(), stderr.String())
+	}
+}
+func TestResolverDebugRealistic(t *testing.T) {
+	root := makeRealisticFixture(t)
+	env := map[string]string{"NODE_DEBUG": "read-installed"}
+	inv := cli.Invocation{Argv: []string{"node", "license-checker", "--start", root, "--out", filepath.Join(t.TempDir(), "report")}, Cwd: root, Env: env, PID: 123}
+	var out, err bytes.Buffer
+	r := run(inv, &out, &err)
+	if r.Status != 0 || out.Len() != 0 {
+		t.Fatal(r.Status, out.String(), err.String())
+	}
+	for _, event := range []string{"realpath(", "next ", "find unmet parent=", "finding dep ", "unmet dep! ", "not extraneous "} {
+		if !strings.Contains(err.String(), event) {
+			t.Errorf("missing event %q", event)
+		}
+	}
+}
+func TestExecutableOrderedDebugPrecedence(t *testing.T) {
+	root := makeRealisticFixture(t)
+	if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), "license-checker")
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatal(string(output), err)
+	}
+	for i := 0; i < 5; i++ {
+		cmd := exec.Command(binary, "--start", root, "--out", filepath.Join(t.TempDir(), "report"))
+		cmd.Dir = root
+		cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH"), "DEBUG=license-checker:log", "DEBUG_HIDE_DATE=1", "DEBUG_COLORS=yes", "debug_colors=no"}
+		var out, errout bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errout
+		if err := cmd.Run(); err != nil || out.String() != "license-checker:log scanning "+root+"\n" || errout.Len() != 0 {
+			t.Fatal(err, out.String(), errout.String())
+		}
+	}
+}
+
+func selectionFixtureJSON(v jsvalue.Value) string {
+	switch v.Kind {
+	case jsvalue.ObjectKind:
+		p := []string{}
+		for _, k := range v.Object.Keys() {
+			x, _ := v.Object.Get(k)
+			if x.Kind == jsvalue.UndefinedKind {
+				continue
+			}
+			q, _ := json.Marshal(k)
+			p = append(p, string(q)+":"+selectionFixtureJSON(x))
+		}
+		return "{" + strings.Join(p, ",") + "}"
+	case jsvalue.ArrayKind:
+		p := []string{}
+		for _, x := range v.Array {
+			p = append(p, selectionFixtureJSON(x))
+		}
+		return "[" + strings.Join(p, ",") + "]"
+	case jsvalue.StringKind:
+		q, _ := json.Marshal(v.Text)
+		return string(q)
+	case jsvalue.BooleanKind:
+		if v.Boolean {
+			return "true"
+		}
+		return "false"
+	case jsvalue.NumberKind:
+		return jsvalue.ToString(v)
+	default:
+		return "null"
+	}
+}
+
+func TestRunF005(t *testing.T) {
+	root := makeRealisticFixture(t)
+	layout := filepath.Join(filepath.Dir(root), "layout.json")
+	base := []string{"node", "license-checker", "--start", root, "--no-color", "--json", "--relativeLicensePath", "--customPath", layout}
+	runCase := func(extra ...string) (cli.Result, string, string) {
+		var out, err bytes.Buffer
+		args := append(append([]string{}, base...), extra...)
+		r := run(cli.Invocation{Argv: args, Cwd: root}, &out, &err)
+		return r, out.String(), err.String()
+	}
+	r, out, err := runCase()
+	if r.Status != 0 || r.Pending != nil || out != specJSON+"\n" || err != "" {
+		t.Fatalf("%+v %q %q", r, out, err)
+	}
+	var lines []string
+	for _, k := range r.Records.Keys() {
+		o, _ := r.Records.Get(k)
+		lines = append(lines, k+" "+selectionFixtureJSON(jsvalue.ObjectValue(o)))
+	}
+	want := `@team/a@1.0.0 {"licenses":"ISC","url":"https://a.example","name":"@team/a","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+b@1.0.0 {"licenses":["BSD-3-Clause","MIT"],"name":"b","description":"B data","licenseModified":"no","licenseText":"none","copyright":"none"}
+c@1.0.0 {"licenses":"Public Domain","name":"c","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+d@1.0.0 {"licenses":"Apache*","name":"d","description":"n/a","licenseModified":"no","licenseText":"Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\"","copyright":"Copyright D. Second line*","licenseFile":"node_modules/d/LICENSE","noticeFile":"node_modules/d/NOTICE"}
+desk@1.0.0 {"licenses":"MIT OR ISC","repository":"https://github.com/org/desk","url":"https://ada.example","publisher":"Ada","email":"ada@example.org","name":"desk","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+dev@1.0.0 {"licenses":"ISC","email":"dev@example.org","url":"https://dev.example","name":"dev","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+e@1.0.0 {"licenses":"GPL-2.0*","name":"e","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+extra@1.0.0 {"licenses":"BSD-2-Clause","name":"extra","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+f@1.0.0 {"licenses":"UNLICENSED","private":true,"name":"f","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+g@1.0.0 {"licenses":"MIT*","name":"g","description":"A report uses MIT terms.","licenseModified":"no","licenseText":"ISC","copyright":"none","licenseFile":"node_modules/g/LICENSE"}
+h@1.0.0 {"licenses":"Custom: https://example.org/terms","name":"h","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+i@1.0.0 {"licenses":"UNKNOWN","name":"i","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}`
+	if strings.Join(lines, "\n") != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", strings.Join(lines, "\n"), want)
+	}
+	r, out, err = runCase("--packages", "not-installed@1.0.0")
+	if r.Status != 0 || r.Pending != nil || len(r.Records.Keys()) != 0 || out != "{}\n\n" || err != "" {
+		t.Fatal(r, out, err)
+	}
+	r, out, err = runCase("--exclude", ",")
+	if r.Status != 1 || out != "" || err != "TypeError: Cannot read properties of null (reading 'map')\n" {
+		t.Fatal(r.Status, out, err)
+	}
+	for _, name := range []string{"d", "e", "g", "i"} {
+		p := filepath.Join(root, "node_modules", name, "package.json")
+		data, e := os.ReadFile(p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var obj map[string]any
+		if e = json.Unmarshal(data, &obj); e != nil {
+			t.Fatal(e)
+		}
+		obj["license"] = "MIT"
+		data, e = json.Marshal(obj)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(p, data, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	r, out, err = runCase("--onlyunknown")
+	if r.Status != 0 || r.Pending == nil || r.Pending.Error() != "Error: No packages found in this path.." || len(r.Records.Keys()) != 0 || out != "{}\n\n" || err != "Found error\nError: No packages found in this path..\n" {
+		t.Fatal(r, out, err)
+	}
+}
+func TestF005ExecutableMalformedExclusion(t *testing.T) {
+	root := makeRealisticFixture(t)
+	bin := filepath.Join(t.TempDir(), "license-checker")
+	if output, e := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); e != nil {
+		t.Fatalf("build: %s %v", output, e)
+	}
+	cmd := exec.Command(bin, "--json", "--exclude", ",")
+	cmd.Dir = root
+	cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	e := cmd.Run()
+	if exit, ok := e.(*exec.ExitError); !ok || exit.ExitCode() != 1 || stdout.String() != "" || stderr.String() != "TypeError: Cannot read properties of null (reading 'map')\n" {
+		t.Fatalf("%v %q %q", e, stdout.String(), stderr.String())
+	}
+}
+
+func TestExecutableF005(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "license-checker")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %s: %v", output, err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		malformed bool
+		stderr    string
+	}{
+		{"malformed license", []string{"--no-color", "--exclude", "BSD"}, true, "TypeError: license.indexOf is not a function\n"},
+		{"empty exclusion", []string{"--no-color", "--json", "--exclude", ","}, false, "TypeError: Cannot read properties of null (reading 'map')\n"},
+		{"invalid exclusion", []string{"--no-color", "--json", "--exclude", "Public Domain"}, false, "TypeError: Cannot read properties of null (reading 'type')\n"},
+		{"single character exclusion", []string{"--no-color", "--json", "--exclude", "M"}, false, "TypeError: Cannot read properties of null (reading 'type')\n"},
+		{"left bracket exclusion", []string{"--no-color", "--json", "--exclude", "["}, false, "TypeError: Cannot read properties of null (reading 'map')\n"},
+		{"right bracket exclusion", []string{"--no-color", "--json", "--exclude", "]"}, false, "TypeError: Cannot read properties of null (reading 'map')\n"},
+		{"caret exclusion", []string{"--no-color", "--json", "--exclude", "^"}, false, "TypeError: Cannot read properties of null (reading 'map')\n"},
+		{"combined class exclusions", []string{"--no-color", "--json", "--exclude", "[]^"}, false, "TypeError: Cannot read properties of null (reading 'map')\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := makeRealisticFixture(t)
+			if tc.malformed {
+				manifest := `{"name":"b","version":"1.0.0","licenses":["UNKNOWN",{"type":7}],"description":"B data"}`
+				if err := os.WriteFile(filepath.Join(root, "node_modules", "b", "package.json"), []byte(manifest), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(binary, tc.args...)
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 1 || stdout.String() != "" || stderr.String() != tc.stderr {
+				t.Fatalf("error=%v stdout=%q stderr=%q; want exit 1, empty stdout, stderr=%q", err, stdout.String(), stderr.String(), tc.stderr)
+			}
+		})
+	}
+}
+
+func TestReportCallbackWiring(t *testing.T) {
+	root := makeRealisticFixture(t)
+	var out, stderr bytes.Buffer
+	pending := errors.New("Error: No packages found in this path..")
+	stages := commandStages{afterSelect: func(s selection.Result) selection.Result {
+		return selection.Result{Records: records.NewSet(), Pending: pending}
+	}}
+	args := []string{"node", "license-checker", "--start", root, "--no-color", "--json"}
+	r := runWithStages(cli.Invocation{Argv: args, Cwd: root}, &out, &stderr, newEvidenceCollector, stages)
+	if r.Status != 0 || out.String() != "{}\n\n" || stderr.String() != "Found error\nError: No packages found in this path..\n" {
+		t.Fatalf("status %d stdout %q stderr %q", r.Status, out.String(), stderr.String())
+	}
+	out.Reset()
+	stderr.Reset()
+	dir := t.TempDir()
+	stages.afterSelect = func(s selection.Result) selection.Result {
+		o := jsvalue.NewObject()
+		o.Set("hasOwnProperty", jsvalue.String("value"))
+		rows := records.NewSet()
+		rows.Set("foo", o)
+		return selection.Result{Records: rows}
+	}
+	args = []string{"node", "license-checker", "--start", root, "--no-color", "--files", filepath.Join(dir, "copies"), "--out", filepath.Join(dir, "report")}
+	r = runWithStages(cli.Invocation{Argv: args, Cwd: root}, &out, &stderr, newEvidenceCollector, stages)
+	if r.Status != 1 || out.Len() != 0 || stderr.String() != "TypeError: obj.hasOwnProperty is not a function\n" {
+		t.Fatalf("status %d out %q err %q", r.Status, out.String(), stderr.String())
+	}
+	for _, name := range []string{"copies", "report"} {
+		if _, e := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(e) {
+			t.Fatal(name, e)
+		}
 	}
 }

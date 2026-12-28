@@ -1,49 +1,64 @@
 package selection
 
 import (
+	"reflect"
 	"testing"
 	"theseus/license-checker/internal/jsvalue"
 	"theseus/license-checker/internal/records"
-	"theseus/license-checker/internal/spdx"
 )
 
-func TestMatchExcludedMember(t *testing.T) {
-	e := spdx.New(spdx.PinnedTables())
-	ex, _ := ClassifyExclusions([]string{"MIT"}, e)
-	for _, c := range []struct {
-		v                   jsvalue.Value
-		match, unknown, bad bool
-	}{{jsvalue.NewValue("MIT"), true, false, false}, {jsvalue.NewValue("UNKNOWN"), false, true, false}, {jsvalue.NewValue("Custom: MY-LICENSE.md"), false, false, false}, {jsvalue.Undefined, false, false, true}} {
-		m, u, err := MatchExcludedMember(c.v, ex, e)
-		if m != c.match || u != c.unknown || (err != nil) != c.bad {
-			t.Fatalf("%+v %v %v %v", c, m, u, err)
+func TestMatchLicenseElement(t *testing.T) {
+	x, e := CompileExclusions([]string{"MIT", "Public Domain"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		v    jsvalue.Value
+		u, m bool
+	}{{jsvalue.String("UNKNOWN"), true, false}, {jsvalue.String("MIT"), false, true}, {jsvalue.String("Public Domain"), false, true}} {
+		u, m, e := matchLicenseElement(tc.v, x)
+		if e != nil || u != tc.u || m != tc.m {
+			t.Fatalf("%+v: %v %v %v", tc, u, m, e)
 		}
 	}
-	ex, _ = ClassifyExclusions([]string{"Public Domain"}, e)
-	_, _, err := MatchExcludedMember(jsvalue.NewValue("MIT"), ex, e)
-	if err == nil {
-		t.Fatal("expected parser error")
+	_, _, e = matchLicenseElement(jsvalue.Number(7), x)
+	if e == nil || e.Error() != "TypeError: license.indexOf is not a function" {
+		t.Fatal(e)
 	}
-	ex, _ = ClassifyExclusions([]string{"Apache License, Version 2.0"}, e)
-	m, _, err := MatchExcludedMember(jsvalue.NewValue("Apache License, Version 2.0"), ex, e)
-	if !m || err != nil {
-		t.Fatal(m, err)
+	_, m, e := matchLicenseElement(jsvalue.String("MIT*x"), Exclusions{Valid: "( MIT )", Invalid: []string{"MIT*"}})
+	if e != nil || !m {
+		t.Fatalf("last character not removed: %v %v", m, e)
 	}
 }
-
-var _ records.Record
-
 func TestFilterLicenses(t *testing.T) {
-	e := spdx.New(spdx.PinnedTables())
-	ex, _ := ClassifyExclusions([]string{"MIT"}, e)
-	table := &records.Table{Records: []records.Record{{ID: "a", Fields: []records.Field{{Key: "licenses", Value: []any{"MIT", "UNKNOWN"}}}}, {ID: "b", Fields: []records.Field{{Key: "licenses", Value: "MIT"}}}}}
-	out, err := FilterLicenses(table, ex, e)
-	if err != nil || len(out.Records) != 1 || out.Records[0].ID != "a" {
-		t.Fatal(out, err)
+	x, e := CompileExclusions([]string{"MIT"})
+	if e != nil {
+		t.Fatal(e)
 	}
-	table.Records[0].Fields[0].Value = []any{"ISC", jsvalue.Undefined}
-	_, err = FilterLicenses(table, ex, e)
-	if err == nil {
-		t.Fatal("expected undefined error")
+	in := records.NewSet()
+	for _, tc := range []struct {
+		k string
+		v []jsvalue.Value
+	}{{"a", []jsvalue.Value{jsvalue.String("MIT"), jsvalue.String("UNKNOWN")}}, {"b", []jsvalue.Value{jsvalue.String("UNKNOWN"), jsvalue.String("MIT")}}, {"c", []jsvalue.Value{jsvalue.String("MIT"), jsvalue.String("ISC")}}} {
+		o := jsvalue.NewObject()
+		o.Set("licenses", jsvalue.Array(tc.v))
+		in.Set(tc.k, o)
+	}
+	out, e := FilterLicenses(in, x)
+	if e != nil || !reflect.DeepEqual(out.Keys(), []string{"a", "b"}) {
+		t.Fatalf("%v %v", out.Keys(), e)
+	}
+	o := jsvalue.NewObject()
+	o.Set("licenses", jsvalue.Array([]jsvalue.Value{jsvalue.String("UNKNOWN"), jsvalue.Number(7)}))
+	bad := records.NewSet()
+	bad.Set("bad", o)
+	out, e = FilterLicenses(bad, x)
+	if out != nil || e == nil || e.Error() != "TypeError: license.indexOf is not a function" {
+		t.Fatalf("%v %v", out, e)
+	}
+	o.Set("licenses", jsvalue.String("ISC"))
+	out, e = FilterLicenses(bad, Exclusions{Valid: "(  )"})
+	if out != nil || e == nil || e.Error() != "TypeError: Cannot read properties of null (reading 'type')" {
+		t.Fatalf("%v %v", out, e)
 	}
 }

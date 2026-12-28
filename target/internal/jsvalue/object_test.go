@@ -2,72 +2,53 @@ package jsvalue
 
 import "testing"
 
-func TestOwnKeys(t *testing.T) {
+func TestSetRetainsSlot(t *testing.T) {
 	o := NewObject()
-	for _, k := range []string{"b", "10", "2", "a", "01", "4294967295", "0"} {
-		o.Set(k, NewValue(true))
+	o.Set("a", Number(1))
+	o.Set("b", Number(2))
+	o.Set("a", Number(3))
+	if len(o.entries) != 2 || o.entries[0].key != "a" || o.entries[0].value.Number != 3 || o.entries[1].key != "b" {
+		t.Fatalf("entries: %#v", o.entries)
 	}
-	want := []string{"0", "2", "10", "b", "a", "01", "4294967295"}
-	got := o.OwnKeys()
-	if len(got) != len(want) {
-		t.Fatalf("%v", got)
+}
+func TestGet(t *testing.T) {
+	o := NewObject()
+	o.Set("a", Bool(false))
+	v, ok := o.Get("a")
+	if !ok || v.Kind != BooleanKind || v.Boolean {
+		t.Fatal(v, ok)
 	}
+	v, ok = o.Get("b")
+	if ok || v.Kind != UndefinedKind {
+		t.Fatal(v, ok)
+	}
+}
+func TestDeleteReinsert(t *testing.T) {
+	o := NewObject()
+	o.Set("a", Number(1))
+	o.Set("b", Number(2))
+	o.Delete("a")
+	o.Set("a", Number(3))
+	if len(o.entries) != 2 || o.entries[0].key != "b" || o.entries[1].key != "a" {
+		t.Fatal(o.entries)
+	}
+}
+func TestKeys(t *testing.T) {
+	o := NewObject()
+	for _, k := range []string{"b", "10", "2", "a"} {
+		o.Set(k, Null())
+	}
+	got := o.Keys()
+	want := []string{"2", "10", "b", "a"}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("got %v want %v", got, want)
+			t.Fatalf("%v", got)
 		}
 	}
 }
-
-func TestNewObject(t *testing.T) {
-	a, b := NewObject(), NewObject()
-	if a == b || len(a.keys) != 0 {
-		t.Fatal("object identity or keys")
-	}
-}
-
-func TestSet(t *testing.T) {
+func TestNewObjectEmpty(t *testing.T) {
 	o := NewObject()
-	o.Set("a", NewValue(1))
-	o.Set("b", NewValue(2))
-	o.Set("a", NewValue(3))
-	if len(o.keys) != 2 || o.keys[0] != "a" || o.values["a"] != NewValue(3) {
-		t.Fatal(o)
-	}
-	p := NewObject()
-	o.Set("__proto__", NewValue(p))
-	if o.prototype != p || len(o.keys) != 2 {
-		t.Fatal("prototype assignment")
-	}
-}
-
-func TestGet(t *testing.T) {
-	o := NewObject()
-	o.Set("a", Undefined)
-	if v, ok := o.Get("a"); !ok || v.Kind != UndefinedKind {
-		t.Fatal("own undefined")
-	}
-	if v, ok := o.Get("z"); ok || v.Kind != UndefinedKind {
-		t.Fatal("missing")
-	}
-	p := NewObject()
-	p.Set("inherited", NewValue(true))
-	o.Set("__proto__", NewValue(p))
-	if v, ok := o.Get("inherited"); !ok || !Truthy(v) {
-		t.Fatal("prototype lookup")
-	}
-	if v, ok := NewObject().Get("toString"); !ok || !Truthy(v) {
-		t.Fatal("standard prototype")
-	}
-}
-
-func TestDelete(t *testing.T) {
-	o := NewObject()
-	o.Set("a", NewValue(1))
-	o.Set("b", NewValue(2))
-	o.Delete("a")
-	o.Set("a", NewValue(3))
-	if len(o.keys) != 2 || o.keys[0] != "b" || o.keys[1] != "a" {
-		t.Fatal(o.keys)
+	if o == nil || len(o.entries) != 0 || len(o.hidden) != 0 {
+		t.Fatalf("new object: %#v", o)
 	}
 }

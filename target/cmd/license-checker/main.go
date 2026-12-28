@@ -1,171 +1,168 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"strings"
-
-	"theseus/license-checker/internal/ansi"
-	"theseus/license-checker/internal/argv"
-	"theseus/license-checker/internal/customfmt"
+	"theseus/license-checker/internal/cli"
+	"theseus/license-checker/internal/console"
 	"theseus/license-checker/internal/diag"
+	"theseus/license-checker/internal/evidence"
+	"theseus/license-checker/internal/installed"
 	"theseus/license-checker/internal/jsvalue"
-	"theseus/license-checker/internal/license"
-	"theseus/license-checker/internal/npmgraph"
+	"theseus/license-checker/internal/layout"
+	"theseus/license-checker/internal/localfs"
 	"theseus/license-checker/internal/policy"
 	"theseus/license-checker/internal/records"
 	"theseus/license-checker/internal/report"
 	"theseus/license-checker/internal/selection"
-	"theseus/license-checker/internal/spdx"
+	"theseus/license-checker/internal/termstyle"
 )
 
-func extractRecords(root *npmgraph.Node, options records.Options, stages licenseStages) (*records.Table, error) {
-	fs := stages.EvidenceFS
-	if fs == nil {
-		fs = records.OSEvidenceFS{}
-	}
-	return records.NewExtractor(fs, stages.Classifier, stages.Candidates).Extract(root, records.NewTable(), options)
+func run(inv cli.Invocation, stdout, stderr io.Writer) cli.Result {
+	return runWithCollector(inv, stdout, stderr, newEvidenceCollector)
 }
 
-func selectRecords(table *records.Table, callbackErr error, opts *jsvalue.Object, stages licenseStages) (selection.Outcome, error) {
-	value := func(k string) jsvalue.Value { v, _ := opts.Get(k); return v }
-	stringValue := func(k string) string {
-		v := value(k)
-		if v.Kind == jsvalue.String {
-			return v.Data.(string)
+func newEvidenceCollector() evidence.Collector { return evidence.Collector{FS: localfs.OS{}} }
+
+type commandStages struct {
+	layout      func(jsvalue.Value, jsvalue.Value) jsvalue.Value
+	prepare     func(string, string) policy.Lists
+	resolve     func(*installed.Resolver, string, installed.Options) (*installed.Node, error)
+	afterSelect func(selection.Result) selection.Result
+	logError    func(error)
+	callback    func(error, *records.Set)
+}
+
+func runWithCollector(inv cli.Invocation, stdout, stderr io.Writer, newCollector func() evidence.Collector) cli.Result {
+	return runWithStages(inv, stdout, stderr, newCollector, commandStages{})
+}
+
+func runWithStages(inv cli.Invocation, stdout, stderr io.Writer, newCollector func() evidence.Collector, stages commandStages) cli.Result {
+	state := termstyle.NewState(inv.Argv, inv.Env, inv.StdoutTTY, inv.StderrTTY)
+	inv.State = &state
+	c := console.Console{Stdout: stdout, Stderr: stderr}
+	inv.Debug = c.Error
+	result := cli.Dispatch(cli.Parse(inv), stderr)
+	if result.Terminal {
+		return result
+	}
+	pid := inv.PID
+	if pid == 0 {
+		pid = os.Getpid()
+	}
+	loggers := diag.NewLoggers(diag.Config{Env: inv.Env, EnvOrder: inv.EnvOrder, Stdout: stdout, Stderr: stderr, PID: pid, StderrTTY: inv.StderrTTY})
+	start := cli.Start(result.Options)
+	loggers.Scanning(start)
+	loader := layout.Loader{ReadFile: (localfs.OS{}).ReadFile}
+	applyLayout := loader.Apply
+	if stages.layout != nil {
+		applyLayout = stages.layout
+	}
+	result.Layout = applyLayout(cli.CustomPath(result.Options), cli.CustomFormat(result.Options))
+	asString := func(v jsvalue.Value) string {
+		if !jsvalue.Truthy(v) {
+			return ""
 		}
-		return ""
+		return jsvalue.ToString(v)
 	}
-	o := selection.Options{Color: jsvalue.Truthy(value("color")), Unknown: jsvalue.Truthy(value("unknown")), OnlyUnknown: jsvalue.Truthy(value("onlyunknown")), Exclude: value("exclude"), Packages: stringValue("packages"), ExcludePackages: stringValue("excludePackages"), ExcludePrivatePackages: jsvalue.Truthy(value("excludePrivatePackages"))}
-	return selection.NewSelector(stages.SelectionEngine, stages.Styler).Select(table, callbackErr, o)
-}
-
-func loadFormat(options *jsvalue.Object, readFile customfmt.ReadFile) (jsvalue.Value, bool) {
-	return customfmt.New(readFile).SelectFormat(options)
-}
-
-func preflightPolicy(options *jsvalue.Object, console *diag.Console) *policy.Rejection {
-	failOn, _ := options.Get("failOn")
-	onlyAllow, _ := options.Get("onlyAllow")
-	return policy.New(console).Preflight(failOn, onlyAllow)
-}
-
-func preparePolicy(options *jsvalue.Object) (policy.Prepared, error) {
-	onlyAllow, _ := options.Get("onlyAllow")
-	failOn, _ := options.Get("failOn")
-	return policy.Prepare(onlyAllow, failOn)
-}
-
-func enforcePolicy(selected selection.Outcome, prepared policy.Prepared) (selection.Outcome, *policy.Rejection, error) {
-	return policy.Enforce(selected, prepared)
-}
-
-func renderReport(table *records.Table, options *jsvalue.Object, format jsvalue.Value) (string, error) {
-	value := func(k string) jsvalue.Value { v, _ := options.Get(k); return v }
-	return report.NewRenderer().Render(table, report.RenderOptions{
-		JSON: jsvalue.Truthy(value("json")), CSV: jsvalue.Truthy(value("csv")),
-		Markdown: jsvalue.Truthy(value("markdown")), Summary: jsvalue.Truthy(value("summary")),
-		CSVComponentPrefix: value("csvComponentPrefix"), CustomFormat: format,
-	})
-}
-
-const helpText = "license-checker@25.0.1\n\n   --production only show production dependencies.\n   --development only show development dependencies.\n   --unknown report guessed licenses as unknown licenses.\n   --start [path of the initial json to look for]\n   --onlyunknown only list packages with unknown or guessed licenses.\n   --json output in json format.\n   --csv output in csv format.\n   --csvComponentPrefix column prefix for components in csv file\n   --out [filepath] write the data to a specific file.\n   --customPath to add a custom Format file in JSON\n   --exclude [list] exclude modules which licenses are in the comma-separated list from the output\n   --relativeLicensePath output the location of the license files as relative paths\n   --summary output a summary of the license usage\n   --failOn [list] fail (exit with code 1) on the first occurrence of the licenses of the semicolon-separated list\n   --onlyAllow [list] fail (exit with code 1) on the first occurrence of the licenses not in the semicolon-seperated list\n   --direct look for direct dependencies only\n   --packages [list] restrict output to the packages (package@version) in the semicolon-seperated list\n   --excludePackages [list] restrict output to the packages (package@version) not in the semicolon-seperated list\n   --excludePrivatePackages restrict output to not include any package marked as private\n\n   --version The current version\n   --help  The text you are reading right now :)\n \n\n"
-
-const versionText = "25.0.1\n"
-
-func earlyExit(help, version bool, stderr io.Writer) (bool, int) {
-	if help {
-		io.WriteString(stderr, helpText)
-		return true, 0
+	prepare := policy.Prepare
+	if stages.prepare != nil {
+		prepare = stages.prepare
 	}
-	if version {
-		io.WriteString(stderr, versionText)
-		return true, 1
+	lists := prepare(asString(cli.FailOn(result.Options)), asString(cli.OnlyAllow(result.Options)))
+	collector := newCollector()
+	result.Collect = collector.Collect
+	depth := cli.Direct(result.Options)
+	production, development := cli.Production(result.Options), cli.Development(result.Options)
+	resolver := &installed.Resolver{Logger: loggers, FS: collector.FS}
+	resolve := func(r *installed.Resolver, start string, options installed.Options) (*installed.Node, error) {
+		return r.Resolve(start, options)
 	}
-	return false, 0
-}
-
-type licenseStages struct {
-	GraphFS         npmgraph.GraphFS
-	Engine          npmgraph.SPDX
-	SelectionEngine *spdx.Engine
-	Styler          ansi.Capability
-	Classifier      *license.Classifier
-	Candidates      *license.Candidates
-	Scheduler       npmgraph.Scheduler
-	EvidenceFS      records.EvidenceFS
-}
-
-type asyncScheduler struct{}
-
-func (asyncScheduler) Schedule(f func()) { go f() }
-
-func newLicenseStages() licenseStages {
-	engine := spdx.New(spdx.PinnedTables())
-	return licenseStages{Engine: engine, SelectionEngine: engine, Classifier: license.NewClassifier(engine), Candidates: license.NewCandidates(), Scheduler: asyncScheduler{}}
-}
-func run(args []string, stdout, stderr io.Writer) int {
-	return runWithStages(args, stdout, stderr, newLicenseStages)
-}
-func runWithStages(args []string, stdout, stderr io.Writer, factory func() licenseStages) int {
-	cwd, err := os.Getwd()
+	if stages.resolve != nil {
+		resolve = stages.resolve
+	}
+	root, err := resolve(resolver, start, installed.Options{Depth: &depth, Dev: !production && !development, Log: func(_ string, message string) { loggers.RawMismatch(message) }})
+	if err == nil {
+		assembler := records.Assembler{Collector: collector}
+		result.Records, err = assembler.Assemble(root, records.Options{Schema: result.Layout, Unknown: cli.UnknownOption(result.Options), Production: production, Development: development, Relative: cli.RelativeLicensePath(result.Options), CSV: cli.CSV(result.Options), Root: start})
+	}
 	if err != nil {
-		return 1
+		var fatal *evidence.FatalError
+		if errors.As(err, &fatal) {
+			fmt.Fprintln(stderr, fatal.Error())
+		} else {
+			switch err.Error() {
+			case "TypeError: moduleInfo.licenses.indexOf is not a function":
+				fmt.Fprintln(stderr, err.Error())
+			case "TypeError: Cannot read properties of null (reading 'repository')", "TypeError: Cannot read properties of undefined (reading 'name')", "TypeError: Cannot read properties of undefined (reading 'path')":
+				fmt.Fprintln(stderr, err.Error())
+			}
+		}
+		result.Status = 1
+		return result
 	}
-	env := make(map[string]string)
-	for _, entry := range os.Environ() {
-		k, v, _ := strings.Cut(entry, "=")
-		env[k] = v
+	opts := selection.Options{Unknown: cli.UnknownOption(result.Options), OnlyUnknown: cli.OnlyUnknown(result.Options), Color: jsvalue.Truthy(cli.Color(result.Options)), ExcludePrivatePackages: cli.ExcludePrivatePackages(result.Options), Exclude: asString(cli.Exclude(result.Options)), Packages: asString(cli.Packages(result.Options)), ExcludePackages: asString(cli.ExcludePackages(result.Options))}
+	selected, selectErr := (selection.Selector{Style: state}).Select(result.Records, nil, opts)
+	if selectErr != nil {
+		fmt.Fprintln(stderr, selectErr.Error())
+		result.Status = 1
+		result.Records = nil
+		return result
 	}
-	tty := false
-	if f, ok := stdout.(*os.File); ok {
-		tty = isTTY(f.Fd())
+	if stages.afterSelect != nil {
+		selected = stages.afterSelect(selected)
 	}
-	options := parseInvocation(args, cwd, env, tty, stdout, stderr, diag.Profile{Depth: 2})
-	help, _ := options.Get("help")
-	version, _ := options.Get("version")
-	if handled, status := earlyExit(jsvalue.Truthy(help), jsvalue.Truthy(version), stderr); handled {
-		return status
+	refusal, policyErr := lists.Check(selected.Records)
+	if refusal != "" || policyErr != nil {
+		if policyErr != nil {
+			fmt.Fprintln(stderr, policyErr.Error())
+		} else {
+			fmt.Fprintln(stderr, refusal)
+		}
+		result.Status = 1
+		result.Records = nil
+		return result
 	}
-	if rejection := preflightPolicy(options, diag.NewConsole(stdout, stderr, diag.Profile{})); rejection != nil {
-		return rejection.Status
+	logError := loggers.Error
+	if stages.logError != nil {
+		logError = stages.logError
 	}
-	return runNormalWithStages(options, stdout, stderr, func() licenseStages {
-		s := factory()
-		s.Styler = ansi.New(ansi.Inputs{Args: args, Env: env, TTY: tty})
-		return s
+	reportOpts := report.Options{Color: jsvalue.Truthy(cli.Color(result.Options)), JSON: cli.JSON(result.Options), CSV: cli.CSV(result.Options), Markdown: cli.Markdown(result.Options), Summary: cli.Summary(result.Options), Out: asString(cli.Out(result.Options)), Files: asString(cli.Files(result.Options)), CSVComponentPrefix: asString(cli.CSVComponentPrefix(result.Options))}
+	callback := report.Callback{Renderer: report.Renderer{Style: state}, Sink: report.Sink{Cwd: inv.Cwd, Stdout: stdout, Stderr: stderr}, Options: reportOpts, Schema: result.Layout}
+	selection.Deliver(selected, logError, func(pending error, rows *records.Set) {
+		result.Pending = pending
+		result.Records = rows
+		if stages.callback != nil {
+			stages.callback(pending, rows)
+			return
+		}
+		if err := callback.Deliver(pending, rows); err != nil {
+			fmt.Fprintln(stderr, err.Error())
+			result.Status = 1
+		}
 	})
+	return result
 }
-
-func parseInvocation(args []string, cwd string, env map[string]string, tty bool, stdout, stderr io.Writer, profile diag.Profile) *jsvalue.Object {
-	return parseInvocationWithLookup(args, cwd, env, tty, stdout, stderr, profile, os.Geteuid(), user.LookupId)
-}
-
-func parseInvocationWithLookup(args []string, cwd string, env map[string]string, tty bool, stdout, stderr io.Writer, profile diag.Profile, euid int, lookup func(string) (*user.User, error)) *jsvalue.Object {
-	return parseInvocationWithHome(args, cwd, env, tty, stdout, stderr, profile, func() (string, error) { return nativeHome(env, euid, lookup) })
-}
-
-func parseInvocationWithHome(args []string, cwd string, env map[string]string, tty bool, stdout, stderr io.Writer, profile diag.Profile, home func() (string, error)) *jsvalue.Object {
-	color := ansi.New(ansi.Inputs{Args: args, Env: env, TTY: tty})
-	capability := jsvalue.NewValue(false)
-	if color.SupportsColor != nil {
-		s := color.SupportsColor
-		o := jsvalue.NewObject()
-		o.Set("level", jsvalue.NewValue(s.Level))
-		o.Set("hasBasic", jsvalue.NewValue(s.HasBasic))
-		o.Set("has256", jsvalue.NewValue(s.Has256))
-		o.Set("has16m", jsvalue.NewValue(s.Has16m))
-		capability = jsvalue.NewValue(o)
+func captureEnvironment(entries []string) (map[string]string, []string) {
+	env := map[string]string{}
+	order := append([]string(nil), entries...)
+	for _, e := range order {
+		parts := strings.SplitN(e, "=", 2)
+		if len(parts) == 2 {
+			env[parts[0]] = parts[1]
+		}
 	}
-	console := diag.NewConsole(stdout, stderr, profile)
-	var debug argv.Debug
-	if argv.ParserDebugEnabled(env) {
-		debug = console.Error
-	}
-	p := argv.NewParser(cwd, argv.Home(home, env), capability, debug)
-	vector := append([]string{"go-runtime", "license-checker"}, args...)
-	p.ProcessArgs = vector
-	return p.Parse(vector)
+	return env, order
 }
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	cwd, _ := (localfs.OS{}).Getwd()
+	home, _ := os.UserHomeDir()
+	env, order := captureEnvironment(os.Environ())
+	argv := append([]string{"node"}, os.Args...)
+	inv := cli.Invocation{Argv: argv, Cwd: cwd, Home: home, Env: env, EnvOrder: order, PID: os.Getpid(), StdoutTTY: isTTY(os.Stdout.Fd()), StderrTTY: isTTY(os.Stderr.Fd())}
+	r := run(inv, os.Stdout, os.Stderr)
+	os.Exit(r.Status)
+}

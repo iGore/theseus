@@ -2,74 +2,76 @@ package selection
 
 import (
 	"errors"
+	"strings"
 	"theseus/license-checker/internal/jsvalue"
 	"theseus/license-checker/internal/records"
 	"theseus/license-checker/internal/spdx"
+	"unicode/utf16"
 )
 
-func MatchExcludedMember(member jsvalue.Value, exclusions Exclusions, engine *spdx.Engine) (matched, unknown bool, err error) {
-	unknown, err = contains(member, "UNKNOWN")
-	if err != nil || unknown {
-		return false, unknown, err
+func matchLicenseElement(v jsvalue.Value, x Exclusions) (unknown, match bool, err error) {
+	i, e := jsvalue.IndexOfSelection(v, jsvalue.String("UNKNOWN"))
+	if e != nil {
+		return false, false, e
 	}
-	star, err := contains(member, "*")
-	if err != nil {
-		return false, false, err
+	if i >= 0 {
+		return true, false, nil
 	}
-	if member.Kind != jsvalue.String {
-		return false, false, errors.New("Invalid argument. Expected non-empty string.")
+	i, e = jsvalue.IndexOfSelection(v, jsvalue.String("*"))
+	if e != nil {
+		return false, false, e
 	}
-	s := member.Data.(string)
-	if star && len(s) > 0 {
-		s = s[:len(s)-1]
+	if v.Kind != jsvalue.StringKind {
+		return false, false, errors.New("Error: Invalid argument. Expected non-empty string.")
 	}
-	s = TransformBSD(s)
-	for _, invalid := range exclusions.Invalid {
-		if s == invalid {
-			return true, false, nil
+	s := v.Text
+	if i >= 0 {
+		u := utf16.Encode([]rune(s))
+		s = string(utf16.Decode(u[:len(u)-1]))
+	}
+	s = ExpandBSD(s)
+	for _, bad := range x.Invalid {
+		if s == bad {
+			return false, true, nil
 		}
 	}
-	fixed, ok, err := engine.Correct(s, true)
-	if err != nil || !ok {
-		return false, false, err
+	corrected, ok, e := spdx.Correct(s)
+	if e != nil {
+		if !strings.HasPrefix(e.Error(), "Error: ") {
+			return false, false, errors.New("Error: " + e.Error())
+		}
+		return false, false, e
 	}
-	matched, err = engine.Satisfies(fixed, exclusions.Expression)
-	return matched, false, err
+	if !ok {
+		return false, false, nil
+	}
+	m, e := spdx.Satisfies(corrected, x.Valid)
+	return false, m, e
 }
-
-func FilterLicenses(table *records.Table, exclusions Exclusions, engine *spdx.Engine) (*records.Table, error) {
-	out := records.NewTable()
-	for _, r := range table.Records {
-		v := jsvalue.Undefined
-		for _, f := range r.Fields {
-			if f.Key == "licenses" {
-				v = jsvalue.NewValue(f.Value)
-				break
-			}
-		}
+func FilterLicenses(in *records.Set, x Exclusions) (*records.Set, error) {
+	out := records.NewSet()
+	for _, key := range in.Keys() {
+		r, _ := in.Get(key)
+		v, _ := r.Get("licenses")
 		if !jsvalue.Truthy(v) {
-			out.Set(r)
+			out.Set(key, r)
 			continue
 		}
-		members := []jsvalue.Value{v}
-		if v.Kind == jsvalue.Array {
-			members = v.Data.([]jsvalue.Value)
+		values := []jsvalue.Value{v}
+		if v.Kind == jsvalue.ArrayKind {
+			values = v.Array
 		}
-		matched := false
-		for _, m := range members {
-			mch, unknown, err := MatchExcludedMember(m, exclusions, engine)
-			if err != nil {
-				return nil, err
+		unknown, matched := false, false
+		for _, element := range values {
+			u, m, e := matchLicenseElement(element, x)
+			if e != nil {
+				return nil, e
 			}
-			if unknown {
-				out.Set(r)
-			}
-			if mch {
-				matched = true
-			}
+			unknown = unknown || u
+			matched = matched || m
 		}
-		if !matched {
-			out.Set(r)
+		if unknown || !matched {
+			out.Set(key, r)
 		}
 	}
 	return out, nil

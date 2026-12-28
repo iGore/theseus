@@ -1,181 +1,34 @@
-# license-checker CLI reconstruction
+# Analysis — license-checker
 
 ## Scope
 
-Bounded to the single-command npm license scanner and the library functions called by it, plus helper exports used in the source tests. Source is **license-checker 25.0.1** (`package.json`), commit **`de6e9a42513aa38a58efc6b202ee5281ed61f486`** (workspace `AGENTS.md` pin; not an independently queried HEAD). All source paths below are relative to the indexed source root; `node_modules/` identifies dependency evidence, not application code. CodeGraphContext maps this source snapshot to `/workspace`; nothing was installed or run. `lib/stack.js` and contributor maintenance are inventoried but not CLI requirements. Public Node embedding is evidence for behavior, not a requirement for Node ABI compatibility in Go. No network lookup and no stdin are used to obtain npm package or license data.
+The local installed-npm-package license reporting CLI, `license-checker` **25.0.1**, source commit **`de6e9a42513aa38a58efc6b202ee5281ed61f486`** (workspace `AGENTS.md` pins the commit; indexed `package.json` supplies the version). Includes CLI-reachable library behavior, filesystem discovery, reports and policy checks; direct JS exports are evidence and test entry points, not a requirement for Node interoperability. `lib/stack.js` and `scripts/contrib.js` are not on the CLI call chain; release automation and unsupported platforms are out of scope. Evidence below comes from CodeGraphContext, not a source execution.
 
 ## Entry Points
 
-`license-checker [options]` → executable `bin/license-checker` (Node shebang, manifest `bin`); no commands, required positional arguments or positional configuration. Manifest `main` is `lib/index.js`. Executable sequence in **End-to-End Pipeline**. The first two argv slots are ignored by nopt, positionals are discarded by `clean`, and `--` (in fact any token consisting of two or more hyphens) ends flag processing. `-h` and `-v` are aliases (also accepted doubled or composed as shorthand); all application flag names are case-sensitive, with nopt's special case-insensitive `no-` prefix. `--help` wins over `--version`, and both run before policy validation, file reads and scanning.
+`license-checker [options]`, or `node bin/license-checker [options]`; no subcommands, meaningful positional operands, plugin dispatch or stdin. `package.json` maps the executable to `./bin/license-checker` (Node shebang), JS `main` to `./lib/index.js`; JS `init(options, callback)` takes raw options and does **not** apply CLI defaults. `bin/license-checker` requires checker and parses before any dispatch.
 
-## Inputs and Outputs
+### Argument surface
 
-| Option type | Exact option names and defaults | Effect |
-|---|---|---|
-| Boolean | `production`, `development`, `unknown`, `onlyunknown`, `excludePrivatePackages` (absent/falsy) | Graph/filter and guess controls below. Both production and development may be set; their exclusions combine, not override one another. |
-| Boolean | `direct` (true becomes `0`, false/absent becomes `Infinity`) | Resolver depth; library's exact cutoff matters. |
-| Boolean | `json`, `csv`, `markdown`, `summary` (absent/falsy) | Precedence JSON > CSV > Markdown > summary > tree. All three of JSON/CSV/Markdown independently disable app color even if not selected; CSV also affects `licenseText` independently of selected renderer. |
-| Boolean | `relativeLicensePath` (coerced to false if absent); `color` (defaults to `chalk.supportsColor`); `help`, `version` (absent/falsy) | Relative license and notice paths, ANSI handling, immediate diagnostics/exit. |
-| String | `start` (falsy → `process.cwd()`); `csvComponentPrefix`, `exclude`, `failOn`, `onlyAllow`, `packages`, `excludePackages` (absent) | Scan directory (not manifest filename); optional CSV prefix; exclusion/policy/restriction lists. `failOn` and `onlyAllow` truthy together are rejected. |
-| Path | `out`, `customPath`, `files` (absent) | Output filename, JSON projection filename, license copy destination. nopt resolves relative paths against the working directory and expands `~/` against home. `files` wins over `out`. |
-| nopt descriptor `{ }` | `customFormat` (absent; exposed programmatically but CLI input discarded by validation) | Only actual CLI entry is `customPath`; passing `customFormat` through API accepts an object. |
+Types below come from `lib/args.js`; unless specified, keys are absent by default and none are required. No mutual exclusion except the truthy `failOn`/`onlyAllow` pair.
 
-`--markdown`, `--files`, `--color` and `customFormat` are not in executable help. Output is a report on stdout or to a UTF-8 file; `files` copies contents instead. Warnings, help, version and most errors go to stderr (debug scan and unmet-package messages go to stdout when enabled). File writes replace existing files; no atomic output/rollback. See diagnostic literals below.
+| Type | Options and role |
+|---|---|
+| Boolean | `--help` (`-h`), `--version` (`-v`), `--production`, `--development`, `--unknown`, `--onlyunknown`, `--json`, `--csv`, `--markdown`, `--summary`, `--color`, `--relativeLicensePath`, `--direct`, `--excludePrivatePackages` |
+| String | `--start` (folder, defaults on falsy to cwd), `--csvComponentPrefix`, `--exclude`, `--failOn`, `--onlyAllow`, `--packages`, `--excludePackages` |
+| Path | `--out`, `--customPath`, `--files` (absolute via nopt, `~/` expansion) |
+| Object type descriptor `{}` | `customFormat` exists in known map but ordinary argv values fail validation; actual custom configuration enters through `--customPath` or JS object option. |
 
-## Input-Field Inventory
+`raw` takes full process-style argv; nopt discards the first two elements. `clean` removes `argv` incl. positional remainder. `setDefaults`: if input is undefined call `clean`; set missing color from `chalk.supportsColor`; force false if any of JSON/Markdown/CSV selected (not summary); `start = start || process.cwd()`; `relativeLicensePath = !!relativeLicensePath`; truthy `direct` → `0`, otherwise `Infinity`. `has` recognizes exact `--name` or `--no-name` in nopt's cooked array, but CLI does not call it.
 
-Source line anchors are to `lib/index.js` unless a different file is named. Any truthy custom format can request **arbitrary keys**, not only README's list, so every arbitrary manifest string is potentially read at 95–105. Non-string truthy values do not become custom properties (they also suppress the fallback); otherwise the format value is assigned, even if not a string, unless it is exactly `false`. Distinguish assignments from optional default fill, and distinguish resolver node data from raw JSON.
+F-001 has two independent mechanisms: nopt debug logging runs **during parse before any early exit**, and Chalk capability is computed at module load from the **original process argv**, not from nopt's parsed options. The exact debug call sequence and the ordered capability rules are in [Source-Dependency Contracts](#source-dependency-contracts). F-001 exports the parsed color gate and must preserve the separate library capability state; F-007 owns actual key decoration and output routing.
 
-| Source field | Default flow and overrides | Coverage |
-|---|---|---|
-| `package.json.name`, `.version` | Resolver loose normalizer trims name, sets missing name/version to `""`, cleans valid versions, rejects invalid ones; no CLI flag controls these transformations. Joined as `name + '@' + version` at 31; duplicate key prunes subtree at 44/239; falsy name/version deleted after recursion at 255. Custom format can also expose both. | `tests/test.js` abbrev and dynamic custom fields; `tests/packages-test.js` exact ids. |
-| `.private` | Truthy → `private: true` at 37. **Unconditional override:** truthy resulting record `.private` forces `licenses = UNLICENSED` (possibly ANSI) at 324–326, regardless of valid manifest license, inferred file license, or presence of `--excludePrivatePackages`. A custom field can also assign `.private` at 95–105; private exclusion later reads the record. | `tests/test.js` “should reconise private modules” exercises flag-less override; `tests/packages-test.js` separately exercises the flag. |
-| `.repository`, `.repository.url`, `.repositories[0]` | Resolver always takes first legacy `.repositories` when truthy, wraps string repository as `{type:"git",url:<string>}` and normalizes hosted URLs. App requires object/string URL, transforms URL at 60–67. Custom key `"repository"` false suppresses native projection; custom default may populate if resolver field falsy. | Exact normalized abbrev URL in default CSV/Markdown. |
-| `.author`, `.author.{name,email,mail,url,web}`, `.url`, `.url.web` | Resolver normalizes person strings and aliases before flattening. App writes `url.web` only from truthy object; it reads `author.name`, `.email`, and `.url` **only if `json.author && typeof json.author === 'object'`** (`lib/index.js:76`). Inside that guard each property must be truthy and permitted by `include`; name/email → publisher/email; author URL overwrites previous URL when eligible (no flag selects this precedence). Custom strings/defaults run afterward and may overwrite native values. Links are never fetched. | CSV/Markdown rely on repo, not author; exclusion of email/publisher configured but not asserted in copyright test. |
-| `.license`, `.licenses`, `.licenses[].type/name` and object equivalents | 112–146: truthy `license` wins over truthy `licenses`; classify string/object; array extracts raw strings/type/name and normalizes singleton; no URL member lookup. Missing declaration invokes README; file fallback at 169–174 can **unconditionally override** missing/falsy, `UNKNOWN` or leading `Custom:` licenses. Private override at 324–326; false/falsy classification → `UNKNOWN` at 329–331; `--unknown` switches `.indexOf('*')` matches to `UNKNOWN` at 332–339. `--onlyunknown`, `--exclude`, policies read resulting record (no normalization of raw array values outside these specific rules). | `tests/test.js` “should treat license file over custom urls” uses `locale`; URL/file-ref root tests, exclusion tests, private override, onlyunknown. |
-| `.description` | Resolver unconditional type cleanup and README-derived description when missing/falsy; projected only via custom format, 95–105. | abbrev expected description; custom tests. |
-| `.readme`; on-disk `README`, `README.*` | read-package-json extras prefer readme field, then markdown-like extension then its fallback; normalize substitutes `ERROR: No README data found!` if still falsy. App unconditionally replaces absent readme or marker substring with exact-case physical `README.md` if present (114–119), then classifies on absent license declaration (140–142). It may also use README as last file candidate even with a declaration. Custom extraction sees resolver readme **before** the app's replacement. | Private fixture has `README.md`; no test isolates substitution. |
-| `.path` / resolver `.path`; `.extraneous`, `.root`, `.dependencies` | Resolver keeps truthy manifest `path`, otherwise folder; resets extraneous true then marks root/required closure false; `root=true` at root; child raw `root` not cleared. Dependencies are resolved references/ranges, not raw strings. App uses them at 48–50, 90–92, 108–119, 150–175, 177–178, 224–257 and `init`'s basePath; `path` property needs string, `dependencyPath` is raw resolver path when `unknown`, relative base at root. Custom can expose graph-produced strings. | absolute package and relative/absolute license paths; development/production; no direct graph test. |
-| `.dependencies.*`, `.devDependencies.*`, `.optionalDependencies.*`, `.peerDependencies.*`, `.bundleDependencies`/`.bundledDependencies` | Graph resolver and manifest normalizer, not independent report fields. Optional overrides required map entry; missing optional strings removed. Bundled array entries can seed `*`. Root/link dev added to needed map only with `opts.dev`; peer requirements enter needed map; actual installed nodes are scanned independently. `--production` and `--development` both set `opts.dev=false`. | broad graph smoke tests and production/development invocations; no targeted graph fixtures. |
-| Other resolver metadata | `realName`, `_dependencies`, `realPath`, `link`, `parent`, `depth`, `_id`, `invalid`, `peerInvalid`, `readmeFilename`; see producer shape in dependency contracts. Manifest loader also reads `.scripts`, `.gypfile`, `.contributors`, `.maintainers`, `.bin`, `.man`, `.directories.{bin,man}`, `.gitHead`, `.homepage`, `.bugs`, `.modules`, `.keywords`, `.files`, legacy typos; normalization can affect arbitrary custom keys. It reads `AUTHORS`, `server.js`/`*.gyp` presence, bin/man paths, git refs, and `index.js` embedded package comment as fallback. No lockfile consumed. | No direct tests. |
-| Scan directory entries and bytes | lstat regular file only for license/notice; symlinks are not regular here. License candidate directory can win name selection then be skipped, with no second candidate of that pattern; notice last regular entry wins. First license candidate index alone provides `licenseFile`, `licenseText`, `copyright`. Read as UTF-8 unless copying bytes. | `tests/license-files-test.js` precedence, extensions, case and only-first; copyright and paths in `tests/test.js`. |
-| Custom JSON root → `<key>` | `--customPath` at 264–266 overrides any existing `customFormat` with `parseJson` result (including Error, null, primitive or array). False suppresses ordinary included fields, including file/text/copyright individually; it does not skip primary license, private, notice or dependencyPath writes. Output custom order is `Object.keys`. `name/version/description/repository/publisher/email/url/licenses/licenseFile/licenseText/licenseModified` documented, `copyright` in example, no built-in mtime generation. | Correct/broken/missing/null parse tests, format/path tests, copyright test. |
-| Process / environment | CWD for `start`, `out`, `files`, `customPath`, and any relative license copy source; home for nopt tilde (`osenv.home`). No app-owned environment lookup; `DEBUG` and `DEBUG_*` via debug, `NODE_DEBUG` resolver debuglog, `DEBUG_NOPT`/`NOPT_DEBUG` parser, color via stdout TTY/`FORCE_COLOR`, `CI`, `TRAVIS`, `CIRCLECI`, `APPVEYOR`, `GITLAB_CI`, `CI_NAME`, `TEAMCITY_VERSION`, `COLORTERM`, `TERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`. | args tests compare color to Chalk, no environment fixture. |
+### Stream, dispatch and exit contract
 
-## Function Inventory
-
-L0 calls no other known application function. Levels include runtime invocation of application callbacks by native collection operations and third-party APIs, not just lexical direct calls. A callback created but not invoked (e.g. `invert` returning a predicate) is not a call edge; unknown external callback targets are shown but not assigned a level. The recursive SCC `flatten` ↔ its dependency visitor is level 3 as a unit (strictly decreasing levels cannot hold inside a cycle); all outgoing application calls go to lower levels. Rows marked “callback” use file/line identifiers for distinct anonymous functions. The `CALLS` query reports named/direct edges; whole indexed bodies disambiguate imported aliases and bind callbacks (CGC can misresolve native `fs.readdirSync` to readdir-scoped-modules). `Stack` and contributor maintenance are outside the CLI, retained here for completeness.
-
-| File:symbol (item) | Level | Application callees / role | Library, runtime calls |
-|---|---:|---|---|
-| `bin/license-checker` top-level (F-001/F-008/F-010) | 6 | `parse`, `init` (passes callback :65); early exits and policy preflight | `require`, array `join`, string `indexOf`, `console.error/warn`, `process.exit` |
-| `bin/license-checker:65` callback, CLI `init` completion (F-009/F-010) | 3 | `shouldColorizeOutput`, :76, `asCSV`, `asMarkDown`, `asSummary`, `asTree`, `asFiles`; diagnostics, render and deliver | `console.error/log`, `Object.keys`, array `forEach`, `JSON.stringify`, `path.dirname`, `mkdirp.sync`, `fs.writeFileSync` |
-| `bin/license-checker:76` callback, rekey one record (F-010) | 0 | None; replace key, then delete old | `String.split`, `chalk.blue/dim/green` |
-| `bin/license-checker:107 shouldColorizeOutput` (F-010) | 0 | None; key-color predicate | none |
-| `lib/args.js:41 raw` (F-002) | 0 | None; invoke argv parser | `nopt` |
-| `lib/args.js:46 has` (F-002) | 1 | `raw`, :50; exact cooked flag/negated flag check | array `forEach` |
-| `lib/args.js:50` callback, inspect one cooked token (F-002) | 0 | None; exact string equality and set result | none |
-| `lib/args.js:59 clean` (F-002) | 1 | `raw`; strip argv metadata | none |
-| `lib/args.js:65 setDefaults` (F-002) | 2 | `clean` if undefined; fill defaults | `chalk.supportsColor` property, `process.cwd` |
-| `lib/args.js:88 parse` (F-002) | 3 | `clean`, `setDefaults` | none |
-| `lib/license.js:22 exports` anonymous classifier (F-004) | 0 | None; classify SPDX/text | `spdx-expression-parse`, string `replace`, regex `test/exec` |
-| `lib/license-files.js:14 exports` anonymous selector (F-004) | 2 | :16; return selected candidates in precedence order | array `forEach` |
-| `lib/license-files.js:16` callback, scan one filename pattern (F-004) | 1 | :18; reset `found` for each pattern | array `forEach` |
-| `lib/license-files.js:18` callback, try one filename (F-004) | 0 | None; choose first hit per pattern | `path.extname/basename`, string `toUpperCase`, regex `test`, array `push` |
-| `lib/index.js:27 flatten` (F-006) | 3 (SCC) | `include`, license classifier and candidate selector; callbacks :96, :125, :155, :162, :226, :236 | `Object.keys`, `Array.isArray` and collection `forEach/map/filter`, `fs.existsSync/readFileSync/readdirSync`, `path.join`, string `replace/toLowerCase/indexOf/toString` |
-| `lib/index.js:56 include` (F-006) | 0 | None; explicit `false` format guard | none |
-| `lib/index.js:96 forEachCallback`, custom overlay (F-006) | 1 | `include` | none |
-| `lib/index.js:125` callback, map license-array member (F-006) | 0 | None; select `type || name`, raw string or implicit undefined | none |
-| `lib/index.js:155` callback, notice name check (F-006) | 0 | None; test exact normalized basename | `String.toUpperCase/replace`, `path.basename/extname` |
-| `lib/index.js:162` callback, process candidate file (F-006) | 1 | `include`, license classifier, `selectCopyRightStatements`, `removeDuplicates` | `path.join/relative`, `fs.lstatSync/readFileSync`, `Stats.isFile`, license `indexOf`, string `trim/replace/split`, array `filter` |
-| `lib/index.js:201 selectCopyRightStatements` callback (F-006) | 0 | None; include/exclude statement prefixes | `String.startsWith` |
-| `lib/index.js:206 removeDuplicates` callback (F-006) | 0 | None; retain first and later values not equal to first | none |
-| `lib/index.js:226` callback, process one notice path (F-006) | 0 | None; last regular notice wins | `path.join/relative`, `fs.lstatSync`, `Stats.isFile` |
-| `lib/index.js:236` callback, visit one child dependency (F-006) | 3 (SCC) | `flatten` if ID not already present | none |
-| `lib/index.js:261 init` (F-003/F-005/F-007/F-008) | 5 | `parseJson` if custom path, :289 and :298 | `debugLog` (debug), string `split`, array `forEach`, `read-installed` |
-| `lib/index.js:289` callback, collect a policy token (F-008) | 0 | None; trim/drop empty | string `trim`, array `push` |
-| `lib/index.js:298` callback, resolve graph to restricted records (F-005/F-007/F-008) | 4 | `flatten`; :313, :323, `transformBSD`, `spdxIsValid`, `invert` and its returned predicate, :368, :410, :421, :429, :437; calls completion callback (CLI binding `bin/license-checker:65`, API may supply arbitrary callback) | `String.match`, `Object.keys`, array `sort/map/filter/forEach/join`, string `split`, `Error`, `debugError` (debug) |
-| `lib/index.js:313` callback, clean one exclusion match (F-007) | 0 | None; unescape comma, trim ends | string `replace` |
-| `lib/index.js:318 colorizeString` (F-007) | 0 | None; optionally color sentinel | `chalk.bold.red` |
-| `lib/index.js:323` callback, normalize one sorted key (F-007) | 1 | `colorizeString`; private/falsy/unknown rewrites and onlyunknown gate | license `indexOf` (string or array) |
-| `lib/index.js:358 transformBSD` callback (F-007) | 0 | None; literal BSD expansion | none |
-| `lib/index.js:361 invert` predicate factory (F-007) | 0 | None; returns :361 predicate without invoking it | none |
-| `lib/index.js:361` returned predicate callback (F-007) | 1 | `spdxIsValid` (binding of `fn` here), then negate | none |
-| `lib/index.js:362 spdxIsValid` callback (F-007) | 0 | None; strict equality against correction | `spdxCorrect` |
-| `lib/index.js:368` callback, SPDX/raw exclusions for one record (F-007) | 1 | :376 | array `concat/forEach` |
-| `lib/index.js:376` callback, test one license in a record (F-007) | 0 | None; keep UNKNOWN or track an exclusion hit | string `indexOf/substring`, array `indexOf`, `spdxCorrect`, `spdxSatisfies` |
-| `lib/index.js:410` callback, apply package whitelist (F-007) | 0 | None; assign exact matching ID | array `includes` |
-| `lib/index.js:421` callback, apply package blacklist (F-007) | 0 | None; assign exact nonmatching ID from filtered | array `includes` |
-| `lib/index.js:429` callback, prune private record (F-007) | 0 | None; delete restricted entry when eligible | none |
-| `lib/index.js:437` callback, enforce active policy for one record (F-008) | 1 | :446, only for nonempty allowlist | array `indexOf/forEach`, `console.error`, `process.exit` |
-| `lib/index.js:446` callback, test one allowed token (F-008) | 0 | None; preserve true if an earlier token matched | license `indexOf` (string or array) |
-| `lib/index.js:471 print` (F-009) | 1 | `asTree`; write report | `console.log` |
-| `lib/index.js:475 asTree` (F-009) | 0 | None; tree wrapper | `treeify.asTree` |
-| `lib/index.js:479 asSummary` (F-009) | 1 | :484, :492, :497, :501; count/sort/render | `Object.keys`, array `forEach/sort`, `treeify.asTree` |
-| `lib/index.js:484` callback, count one record (F-009) | 0 | None; increment truthy license group | JS property-key coercion |
-| `lib/index.js:492` callback, collect a license-count entry (F-009) | 0 | None; append `{license,count}` | array `push` |
-| `lib/index.js:497` callback, compare two counts (F-009) | 0 | None; descending count comparator | none |
-| `lib/index.js:501` callback, insert one sorted count (F-009) | 0 | None; assign to render object | none |
-| `lib/index.js:508 asCSV` (F-009) | 2 | :517, :525, :531; build CSV text | `Object.keys`, array `forEach/push/join` |
-| `lib/index.js:517 forEachCallback`, custom CSV header field (F-009) | 0 | None; append quoted field name | array `push` |
-| `lib/index.js:525` callback, default CSV header field (F-009) | 0 | None; append literal header | array `push` |
-| `lib/index.js:531` callback, one CSV record (F-009) | 1 | custom-field callback :542 when applicable | `Object.keys`, array `forEach/push/join`, JS coercion |
-| `lib/index.js:542 forEachCallback`, one custom CSV cell (F-009) | 0 | None; append quoted raw property | array `push`, JS coercion |
-| `lib/index.js:571 asMarkDown` (F-009) | 2 | :575 or :583; build Markdown text | `Object.keys`, array `forEach/join` |
-| `lib/index.js:575 sortedCallback`, custom Markdown record (F-009) | 1 | :577; emit heading then properties | `Object.keys`, array `push/forEach`, JS coercion |
-| `lib/index.js:577 customCallback`, custom Markdown field (F-009) | 0 | None; append field line | array `push`, JS coercion |
-| `lib/index.js:583` callback, default Markdown record (F-009) | 0 | None; append link and license | array `push`, JS coercion |
-| `lib/index.js:593 parseJson` (F-003) | 0 | None; return parsed value or Error | `fs.readFileSync`, `JSON.parse`, `Error` |
-| `lib/index.js:610 asFiles` (F-010) | 1 | :612; create directory then visit records | `mkdirp.sync`, `Object.keys`, array `forEach` |
-| `lib/index.js:612` callback, copy one license (F-010) | 0 | None; check/read/create/write or warn | `fs.existsSync/readFileSync/writeFileSync`, `path.join/dirname`, `mkdirp.sync`, `console.warn` |
-| `lib/stack.js:6 Stack` (outside CLI) | 0 | None; initialize bookkeeping | none |
-| `lib/stack.js:14 Stack.prototype.add` (outside CLI) | 0 | None; increments total and returns :20 without invoking it | none |
-| `lib/stack.js:20` callback returned by `add` (outside CLI) | 1 | `Stack.prototype.test`; also user-supplied `fn` via `apply` | `Function.apply` |
-| `lib/stack.js:29 Stack.prototype.test` (outside CLI) | 0 | User-supplied completion callback only, when finished ≥ total | `Function.call` |
-| `lib/stack.js:36 Stack.prototype.done` (outside CLI) | 1 | `Stack.prototype.test`; stores callback/data | none |
-| `scripts/contrib.js` top-level (outside CLI) | 2 | :12 | `require`, `path.join`, `GitContributors.list` |
-| `scripts/contrib.js:12` callback, contributor list (outside CLI) | 1 | :13 and :17 | array `forEach/sort`, `format-package-json` |
-| `scripts/contrib.js:13` callback, one contributor (outside CLI) | 0 | None; build/append entry | array `join/push` |
-| `scripts/contrib.js:17` callback, format completion (outside CLI) | 0 | None; print amount and path | `console.log` |
-
-## Value-Transformation Tables
-
-### License classification and candidate filenames (F-004)
-
-First try `spdxExpressionParse(str || '')`; success returns original `str` unchanged. Swallow parser exceptions, then if `str` truthy execute `str = str.replace('\n','')` (only first LF, no trim; truthy non-string lacking `.replace` fails). Execute this exhaustive ordered rule list; regex text is source, not a normalization suggestion:
+1. Truthy help wins over version, conflict checks and scan. Stderr first `license-checker@25.0.1\n`, then the following array joined with LF (initial and final empty element), followed by console's argument separator space and literal LF second argument, then console's own LF. Exit **0**.
 
 ```text
- 1  undefined or falsy                                                     → 'Undefined'
- 2  /The ISC License/                                                       → 'ISC*'
- 3  /ermission is hereby granted, free of charge, to any/                    → 'MIT*'
- 4  /edistribution and use in source and binary forms, with or withou/       → 'BSD*'
- 5  /edistribution and use of this software in source and binary forms, with or withou/ → 'BSD-Source-Code*'
- 6  /DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE/                            → 'WTFPL*'
- 7  /\bISC\b/                                                               → 'ISC*'
- 8  /\bMIT\b/                                                               → 'MIT*'
- 9  /\bBSD\b/                                                               → 'BSD*'
-10  /\bWTFPL\b/                                                             → 'WTFPL*'
-11  /\bApache License\b/                                                    → 'Apache*'
-12  /The\s+person\s+who\s+associated\s+a\s+work\s+with\s+this\s+deed\s+has\s+dedicated\s+the\s+work\s+to\s+the\s+public\s+domain\s+by\s+waiving\s+all\s+of\s+his\s+or\s+her\s+rights\s+to\s+the\s+work\s+worldwide\s+under\s+copyright\s+law,\s+including\s+all\s+related\s+and\s+neighboring\s+rights,\s+to\s+the\s+extent\s+allowed\s+by\s+law.\s+You\s+can\s+copy,\s+modify,\s+distribute\s+and\s+perform\s+the\s+work,\s+even\s+for\s+commercial\s+purposes,\s+all\s+without\s+asking\s+permission./i → 'CC0-1.0*'
-13  /\bGNU GENERAL PUBLIC LICENSE\s*Version ([^,]*)/i                        → 'GPL-' + version + '*'
-14  /(?:LESSER|LIBRARY) GENERAL PUBLIC LICENSE\s*Version ([^,]*)/i             → 'LGPL-' + version + '*'
-15  /[Pp]ublic [Dd]omain/                                                    → 'Public Domain'
-16  /(https?:\/\/[-a-zA-Z0-9\/.]*)/.exec(str) || /SEE LICENSE IN (.*)/i.exec(str) → 'Custom: ' + match[1]
-17  no match                                                                → null
-```
 
-Version is capture 1, append `.0` iff its length is exactly one, no trimming. For each of `/^LICENSE$/`, `/^LICENSE\-\w+$/`, `/^LICENCE$/`, `/^LICENCE\-\w+$/`, `/^COPYING$/`, `/^README$/` **in order**, take first entry for which `path.basename(filename,path.extname(filename)).toUpperCase()` matches. Otherwise append nothing for that bucket.
-
-### Record construction (F-006)
-
-1. Start `{licenses:'UNKNOWN'}`, assign `private:true` if truthy `json.private`. Compute key `json.name + '@' + json.version`. If `data[key]` truthy, return whole data; if `(production && json.extraneous) || (development && !json.extraneous && !json.root)` return without recursing. Otherwise assign `data[key]` before visiting any children.
-2. `include(property) = customFormat === undefined || customFormat[property] !== false` (not a truthiness test; null throws). If allowed and repository object with string `.url`, do these first-occurrence string replacements in order: `'git+ssh://git@' → 'git://'`, `'git+https://github.com' → 'https://github.com'`, `'git://github.com' → 'https://github.com'`, `'git@github.com:' → 'https://github.com/'`, then `/\.git$/ → ''`. Allowed truthy object `json.url` → assign `.web` (even if undefined). **Only inside `if (json.author && typeof json.author === 'object')`**, write truthy `json.author.name`, `.email`, `.url` to `publisher`, `email`, `url` respectively when the corresponding `include` passes. A falsy or non-object author skips all three author reads and cannot unset a preexisting `url`; do not test member truthiness as a substitute for the outer guard. If unknown, assign dependencyPath unconditionally. Custom iteration as in Input-Field Inventory, followed by allowed truthy string `path`.
-3. Use `json.license || json.licenses || undefined`. Before classifying, try the README fallback described above. Truthy nonempty array → map objects to `type || name`, strings unchanged, other elements `undefined`; null element attempts `.type` and throws. Nonarray object with truthy `type || name` → classify it. String → classify it. Other truthy declaration leaves record license as previously set. Absent declaration → `if (license(json.readme)) moduleInfo.licenses = license(json.readme)`. Unwrap length-one output arrays, even if their sole entry is undefined.
-4. If `json.path` truthy and exists, list entries. Notice filter uppercases, strips the first occurrence of `path.extname(filename)` from `path.basename(filename)`, compares exactly `NOTICE`. Iterate candidate list; only regular lstat files qualify. Run classifier on contents iff `!licenses || licenses.indexOf('UNKNOWN') > -1 || licenses.indexOf('Custom:') === 0`. On arrays these are exact element tests, not substring tests. Keep scanning all candidates; a later file changes the guess only when eligibility still true. At candidate index **0** only, assign path (relative to basePath iff truthy); with truthy custom format and allowed field, assign `licenseText` as `content.trim()` if `_args && !_args.csv`, else `content.replace(/"/g, "'").replace(/\r?\n|\r/g, " ").trim()`.
-5. Same first-file/custom gate for `copyright`: `content.replace(/\r\n/g,'\n').split('\n\n')`; keep `value.startsWith('opyright',1) && !value.startsWith('opyright notice',1) && !value.startsWith('opyright and related rights',1)`; keep index 0 and later strings not exactly equal to the first filtered string. If nonempty write first statement `.replace(/\n/g,'. ').trim()`; if >1 append `'*'`. Otherwise previously assigned custom default stays. The first character is unrestricted by code. Reuse earlier file content if truthy, otherwise re-read it.
-6. For every regular notice assign `noticeFile` (same relative rule); last wins. Recurse `Object.keys(json.dependencies)` using child ID guard, then remove current record if `!json.name || !json.version`. Unmet ranges passed as strings ordinarily make a temporary `undefined@undefined` record that is removed; no synthetic missing package line.
-
-### Selection and policy (F-007/F-008)
-
-1. **Before calling the resolver, choose and tokenize policy input (`init:277–296`).** Start with two empty arrays, `toCheckforFailOn` and `toCheckforOnlyAllow`. Truthy `options.onlyAllow` sets `checker`/`pusher` to that value and the allow array. Then, independently, truthy `options.failOn` **overwrites both** with its value and the fail array. In direct programmatic `init`, there is no mutual-exclusion error; split *only* the chosen string on `';'`, `.trim()` each token, and push only tokens with `.length > 0`. If both are truthy, allow array remains empty even when fail input splits into **zero** tokens; **neither policy is active** in that case, not a fallback to allow. The executable's two-truthy-options rejection happens before `init`; it does not govern direct calls.
-2. **Resolver callback `init:298–317`: flatten first, tokenize `exclude` next, before sorting/normalization.** `data = flatten(...)`, then initialize `colorize`, `sorted={}`, `filtered={}`, then `exclude = options.exclude && options.exclude.match(/([^\\\][^,]|\\,)+/g).map(...)`, then `inputError=null`. Inside the match map: `.replace(/\\,/g,',').replace(/^\s+|\s+$/g,'')` in that order, **without dropping empty mapped strings**. Keep the exact regex (first character class excludes backslash, `]`, `[`, `^`, comma; second alternative consumes an escaped comma together). A truthy exclusion with no regex matches yields null; `.map` throws before any sort, sentinel rewrite, `onlyunknown` gate, or empty-record error assignment. A flatten failure occurs even earlier. There is no SPDX correction/satisfaction at the tokenization step.
-3. **Normalize sorted records, `init:323–355`.** Sort keys with JS `Object.keys(data).sort()` (UTF-16 lexical), then for each: truthy `private` → `UNLICENSED`; falsy `licenses` → `UNKNOWN`; then if `unknown && licenses && licenses !== 'UNKNOWN' && licenses.indexOf('*') > -1`, assign `UNKNOWN`. All three sentinel assignments use `colorizeString` (optional `chalk.bold.red`); a preexisting `UNKNOWN` not reassigned stays as it was. If `onlyunknown`, retain iff `.indexOf('*') > -1 || .indexOf('UNKNOWN') > -1`; otherwise retain all. `Undefined` is not `UNKNOWN`. Array lookups match whole entries, including literal `*` only. If sorted is empty, replace resolver error with `Error('No packages found in this path..')`; no second emptiness test.
-4. **Only after normalization and the sorted-empty check, apply SPDX/raw exclusion, `init:357–401`.** If the tokenized `exclude` is truthy, run `exclude.map(transformBSD).filter(spdxIsValid)` for valid tokens, then `exclude.map(transformBSD).filter(invert(spdxIsValid))` independently for invalid tokens: `transformBSD` expands exact `BSD` to `(0BSD OR BSD-2-Clause OR BSD-3-Clause OR BSD-4-Clause)`, validity is `spdxCorrect(s) === s`. Construct `'( ' + valid.join(' OR ') + ' )'` even if valid is empty. This classification executes even if no sorted records remain. For each sorted record: falsy licenses → keep. Else iterate `[].concat(licenses)`. If a member contains `UNKNOWN`, place the record in filtered immediately (never remove it afterward). Else if `.indexOf('*') >= 0`, drop the **last character** (not necessarily a star); expand exact BSD. If exact match in invalid-SPDX list, mark matched; else if `spdxCorrect(license)` truthy and `spdxSatisfies(spdxCorrect(license),spdxExcluder)` truthy, mark matched. Visit all members even after match. Append record if never marked matched. If no truthy exclude, `filtered = sorted`.
-5. A truthy whitelist `packages` selects exact keys with `.split(';')`, no trim. A truthy blacklist `excludePackages` builds a **new selection from filtered, not from whitelist result**. Then `excludePrivatePackages` deletes truthy private records in current selection (iterate filtered's keys with guard).
-6. **Enforce active policy on restricted records, `init:437–461`.** Each branch runs only when its respective token array length is greater than zero. `failOn` matches by strict equality of the whole license value to a list item, so arrays never match. `onlyAllow` succeeds on **any** permitted substring in a string or any permitted exact array element (`record.licenses.indexOf(k) !== -1`), not all elements or SPDX satisfaction. First policy violation writes stderr and exits 1. Otherwise callback gets `(err || null, restricted)` (truthy errors mirrored to debug sink), no gating on filtered emptiness. For example, on an otherwise successful direct `init` of a single MIT record, `onlyAllow:"ISC", failOn:"; \t ;"` runs neither policy; `onlyAllow:"ISC", failOn:"GPL-3.0"` runs only `failOn`, which does not match; the same options through CLI are rejected before scanning. For order discrimination, `exclude:","` throws during tokenization even for a graph with no records; `exclude:" "` instead maps a real match to an empty token and reaches `spdxCorrect('')` only at the later SPDX stage, after the sorted-empty check.
-
-## Diagnostics and Exit Codes
-
-- Help: stderr `license-checker@25.0.1\n`, then the help array joined by LF as first argument and `"\n"` as second to `console.error`: one inter-argument space and console's terminal LF. Exit **0**. Version: stderr `25.0.1\n`, exit **1**.
-- Both policy flags: stderr `--failOn and --onlyAllow can not be used at the same time. Choose one or the other.` plus LF, exit **1**. Truthy chosen argument containing a comma logs (stderr, continues) `Warning: As of v17 the --<flag> argument takes semicolons as delimeters instead of commas (some license names can contain commas)` plus LF.
-- Policy failures: `Found license defined by the --failOn flag: "<licenses>". Exiting.` or `Package "<item>" is licensed under "<licenses>" which is not permitted by the --onlyAllow flag. Exiting.` plus LF on stderr, exit **1**, no report. Array/string interpolation is JS coercion (array comma-join).
-- Callback error: stderr `Found error` plus LF, then `console.error(err)`; an empty pre-exclusion set produces `Error: No packages found in this path..` (message prefix as printed), still renders and completes **0** unless another failure. There is no `return` from this branch. Callback exception, invalid argument to an unchecked native operation, mkdir/write errors, malformed exclusions etc. can be uncaught, stderr and status **1**; Node stack, version banner and source excerpts excluded by workspace rule, but class/message in scope.
-- `asFiles`: per missing/falsy/nonexistent path stderr `no license file found for: <moduleName>` plus LF and continue; mkdir/read/write errors uncaught. Custom JSON read/parse errors are returned as error values, not printed or passed as scan errors by `init`; non-string parseJson input returns `Error('did not specify a path')`. Valid JSON `null` with an eligible record reaches `include` and attempts `.repository` on null (`TypeError: Cannot read properties of null (reading 'repository')` on modern Node; source Node version not pinned).
-- `--exclude ','` reaches `.map` on null (`TypeError: Cannot read properties of null (reading 'map')` on modern Node); null declaration-array entry gets `TypeError: Cannot read properties of null (reading 'type')`; an undefined non-singleton license-array member under `--exclude` gets `TypeError: Cannot read properties of undefined (reading 'indexOf')`. A truthy non-string `readme:42` reaches `json.readme.toLowerCase()` and a truthy non-string declared `.license.type:42` reaches `str.replace` after failed SPDX parsing (modern messages `json.readme.toLowerCase is not a function` and `str.replace is not a function`, both TypeError). These are unchecked, so stderr/status 1; runtime spelling is not separately pinned.
-
-### Verbatim help lines (between leading/trailing empty array entries)
-
-```text
    --production only show production dependencies.
    --development only show development dependencies.
    --unknown report guessed licenses as unknown licenses.
@@ -198,1084 +51,1037 @@ Version is capture 1, append `.0` iff its length is exactly one, no trimming. Fo
 
    --version The current version
    --help  The text you are reading right now :)
+
 ```
 
-### F-003: Native error boundary and controlled failure examples
+2. Truthy version prints `25.0.1\n` to **stderr**, exits **1**. Truthy failOn and onlyAllow prints `--failOn and --onlyAllow can not be used at the same time. Choose one or the other.` plus LF to stderr and exits **1**. Otherwise if the one nonempty argument contains a comma anywhere, stderr gets `Warning: As of v17 the --<argName> argument takes semicolons as delimeters instead of commas (some license names can contain commas)` plus LF, proceeding without rewriting it (`argName` is `failOn` or `onlyAllow`).
+3. `init` logs `scanning %s` to the optional debug namespace `license-checker:log` (stdout) even before custom config is read. Resolver can also call this logger with `"unmet dependency"` and `<path> requires <dep>@'<range>' but will load\n<found.path>,\nwhich is version <version>`. Nonempty error at end of `init`: `license-checker:error` (stderr if enabled), callback gets it, CLI prints `Found error` and then the Error (stderr, separate writes); rendering continues. If no records *after onlyunknown but before exclusions*, create `Error('No packages found in this path..')`, superseding resolver error if flatten succeeded; the callback does not check `err` before attempting `flatten`, so a resolver failure with undefined graph can throw before this diagnostic. Empty after exclusions alone is not an error. CLI does not set a failure status on a callback error; normal completion is **0**.
+4. First policy breach terminates before rendering (see rules below); checks happen before the final recoverable error callback. Unhandled exceptions (bad input shapes, file I/O, invalid exclusion expression, etc.) go to stderr with **1**; stack excerpts, call sites and runtime banners are not parity requirements.
+5. Before rendering, color-key rewrite if `args.color && !args.out && !(args.csv || args.json || args.markdown)`. For each original key snapshot: split on `@`, use only `[0]` and `[1]`, set `json[chalk.blue(parts[0]) + chalk.dim('@') + chalk.green(parts[1])] = json[key]`, then delete original. Identical rewrite deletes the entry; collision can overwrite prior data, e.g. scoped keys drop version and use empty prefix. Executes even for summary or `--files`; `--out` gates key-coloring even if `--files` wins. License value coloring by `init` is separate and **not** gated by `--out`.
+6. Render precedence JSON > CSV > Markdown > summary > tree. Then `files` > `out` > stdout. `--files` still causes the chosen formatter to run first but discards its output; asFiles creates output dir even if empty; for each truthy existing `licenseFile`, read as Buffer and write raw bytes to `path.join(outDir, moduleName + "-LICENSE.txt")`, recursively creating parent directories. Relative `licenseFile` is resolved by filesystem calls against cwd, **not** against scan root. No normal stdout. Missing file → stderr `no license file found for: <moduleName>\n` and continue. Existence isn't isFile here; directory / permissions failures propagate. `--out` mkdirp(dirname), overwrite UTF-8 raw formatted string; success silent. Stdout uses `console.log(formattedOutput)` and adds LF.
 
-**Indexed evidence:** `lib/index.js:parseJson` returns its own `new Error('did not specify a path')` only for `typeof jsonPath !== 'string'`; it does not read a file in that branch. For strings it calls **Node's built-ins** `fs.readFileSync(jsonPath, {encoding:'utf8'})` then `JSON.parse(jsonFileContents)` (no pre-trim, BOM removal, safe JSON dependency, or shape check). The `catch` returns the **same error object**; it does not rewrite, relabel, serialize or log it. `lib/index.js:init` assigns that value to `options.customFormat` for a truthy `customPath`, then asks the graph reader to scan. Malformed-file or read errors are not the `err` passed into the scanner callback. `bin/license-checker` therefore does not emit `Found error` just because custom-format loading failed.
+## Inputs and Outputs
 
-| Controlled input | Source-determined result | Native detail and evidence boundary |
+Inputs: argv, working directory, installed npm layout, package metadata and readme/license/notice contents, optional read-only custom JSON, environment and terminal state. No network resolution, npm invocation or version lookup is performed. Outputs: ordered package records (or aggregated counts), five report types, optional individual license copies, informational/debug/error writes, status. Library outputs callback `(inputError|null, restrictedObject)` and formatting helpers return raw text; `print` logs the tree and `asFiles` writes files.
+
+## Input-Field Inventory
+
+Location `I` below = `lib/index.js`; manifest denotes the **normalized** result of `read-package-json` and `read-installed`, not an unprocessed JSON map. Line references are source anchors, not target requirements.
+
+| Key / source | Default flow and overrides | Test evidence |
 |---|---|---|
-| direct `parseJson(null)` (also `undefined`, number, object) | Plain `Error` with exact `.message === "did not specify a path"`; no FS call/streams/exit. | Standard Error `message` is non-enumerable; stack is runtime-owned. No application-added `code`, `errno`, `syscall`, `path` or other fields. |
-| direct `parseJson("./tests/config/custom_format_broken.json")` from source root, fixture bytes below | The first parse defect is a single quote where a double-quoted property key is required; quote byte/UTF-16 offset **16** zero-based, line **3**, column **2** one-based. Native `SyntaxError` returned unchanged; test only asserts `instanceof Error`; no FS-read error and no application diagnostic for this call. | Missing comma after `"licenses": ""` and missing final `}` are later defects; not three sequential errors. Exact V8 message (e.g. unexpected-token wording vs expected-property-name wording, location formatting) and additional own properties are not fixed by app/index. Do not prescribe offset/location being printed by every runtime. |
-| direct `parseJson("./NotExitingFile.json")` from source root, file deliberately absent and parent accessible | No file bytes; native read error returned unchanged; test only asserts `instanceof Error`. | For the controlled POSIX missing-file case, expect `Error` with `code:"ENOENT"`, `syscall:"open"` and `path:"./NotExitingFile.json"` (use exact supplied string; direct call does not run nopt path resolution). Native `errno`, `message` and exact own-field order/enumerability come from Node/OS, not from the source; native properties are retained, not replaced with `{}`. For the corresponding CLI argument nopt would supply an absolute path instead. |
-| `--start /scan --json --no-color --customPath /scan/format.json`, where format bytes are `null\n`, `/scan/package.json` describes a valid record (e.g. realistic fixture root), debug off, no Node preload/exception handler | `JSON.parse` succeeds and returns `null`. `flatten` reaches `include("repository")`, where `customFormat[property]` tries to read property `repository` of null; throws uncaught `TypeError` **before** checker callback can format or write. Expected stdout exactly empty (`""`); stderr contains native TypeError diagnostic, not `Found error` or a custom JSON loading message; ordinary Node uncaught-exception exit **1**. | Representative semantic stderr line on modern V8/Node is `TypeError: Cannot read properties of null (reading 'repository')\n`; older V8/Node can use singular-property wording. This is a supported runtime-family illustration, **not** pinned or executed source output. No invariant byte-exact native line is derivable; no stack, excerpt or banner required by workspace rule. |
+| `name`, `version` (manifest) | Normalizer trims name, cleans valid loose semver, absent fields → `""`; invalid name or version yields a manifest-read error. `I:31,255` builds key and deletes nameless/versionless row after traversal. Custom string fields can expose both. | `tests/test.js` abbrev keys & custom results; `tests/packages-test.js` exact selectors |
+| `dependencies`, `optionalDependencies`, `bundleDependencies`/`bundledDependencies`, `devDependencies`, `peerDependencies` | Resolver normalizes declared specs, creates graph edges, merges optionals into required lookup, prunes unresolved optionals; root/link dev reachability depends on `dev`, peer reachability applies regardless. `I:235–254` only follows resolved dependencies object; unresolved range strings yield nameless temporary records, removed. With custom output `dependencies` is normally a truthy non-string, not exported as raw graph. | Development smoke test; detailed resolver cases untested by app |
+| `path`, `realPath`, `realName`, `link`, `parent`, `depth`, `_dependencies`, `extraneous`, `root`, `invalid`, `peerInvalid` (resolver) | Resolver preserves a truthy manifest `path`, otherwise folder; actual realpath, traversal name/depth, optional symlink link or nonlink parent, and reachability flags are computed separately. `I:46` production prunes extraneous; development prunes non-extraneous, non-root. `I:91,108–109` adds `dependencyPath` for **every** accepted record with `unknown`, and regular `path` if included and string. Root `json.path` is relative-file base only when requested. Invalid/peerInvalid not rejection criteria. | `tests/test.js` error handler, absolute/relative paths; direct/root/invalid interaction untested |
+| `private` (manifest) | Truthy → `private: true` at `I:37–39`; **unconditional override** at `I:323–325`: replace `licenses` with `UNLICENSED` even if manifest gave valid SPDX, optionally colored; `excludePrivatePackages` only controls later deletion. Custom loop may replace `private` with a truthy string or a fallback if original value falsy; later checks use resulting field. | `tests/test.js` “should reconise private modules” and `tests/packages-test.js` “should exclude private packages from the output” |
+| `license`, `licenses`, each element's `type`, `name` | Truthy singular wins; else plural. Shaped per ordered transformations below. **Unconditional overrides**: qualifying files may replace missing, `UNKNOWN` or custom classification at `I:166–172`; falsy result → `UNKNOWN` at `I:327–329`; private takes precedence as above. `unknown` is a distinct optional guessed-license override at `I:330–337`. | `tests/test.js` custom URL, file reference, locale precedence, private, exclusion fixtures |
+| `readme`, filesystem README | Normalizer can infer from matching actual file, with sentinel `ERROR: No README data found!`; `I:114–119` **unconditionally with respect to flags** reloads exact `README.md` if readme falsy or has case-insensitive `no readme data found` and file exists; classification only if no truthy licenseData. README may also be a normal license file candidate; guessed README may prevent later LICENSE content from changing classification. | locale/private fixtures indirectly; collision/reload untested |
+| `repository` (object `.url` or string), `repositories[0]` | Dependency normalizes string → `{type:"git",url:...}` and **unconditionally** substitutes `repositories[0]` when truthy `repositories`; hosted rep rewrite precedes application. `I:60–67` **unconditionally with respect to flags** normalizes an included URL via five ordered rewrites; custom `repository` fallback can override app result only if original normalized property falsy. | Abbrev CSV/Markdown; exact rewrite sequences untested |
+| `url`, `url.web`, `author.name`, `author.email`, `author.url` (and aliases `.mail`, `.web`, author string) | `I:70–85`: included truthy object `url` supplies `url.web` (possibly undefined); included truthy normalized author fields supply publisher/email and **unconditionally override** an earlier url with author.url (subject only to custom include, not a URL CLI flag). Author normalization stringifies then reparses structured aliases. | Copyright test suppresses email/publisher but does not assert those fields; override untested |
+| Any custom key; `description`, `licenseModified`, `licenseFile`, `licenseText`, `copyright`, `noticeFile` | Read custom JSON before traversal; `false` is exact suppression where `include()` consulted. `I:95–106` truthy normalized string overrides fallback; truthy non-string skips assignment, falsy uses fallback (arbitrary JSON values, except false suppression). Description may be derived by read-package-json; application does not compute `licenseModified`. `I:108,177,181,193,227` can overwrite custom values from path/evidence. `noticeFile` isn't gated by include. `licenses` and native `private` cannot be suppressed by false. | `tests/test.js` custom format/Path, copyright, both path tests |
+| File entry names/types/content | `I:151–232` scans existing package path with `readdirSync`, identifies candidates by rules below and lstat regular file (not symlink); read UTF-8 for classification/text, NOTICE only records path, no read. File copy reads bytes. Read-package-json extras can derive arbitrary custom strings from `index.js` inline package, `AUTHORS`, `server.js`, `*.gyp`, `directories.man`, `directories.bin`, `.git/HEAD`, refs and packed refs; see dependency contracts. | `tests/license-files-test.js`; `tests/test.js` copyright, relative license paths, exports as files |
+| `DEBUG`, `DEBUG_*`, `NODE_DEBUG`, `DEBUG_NOPT`/`NOPT_DEBUG`, color env and cwd/home | `DEBUG` namespace inclusion/exclusion, `DEBUG_*` inspect/prefix, `NODE_DEBUG` resolver/scoped directory logging. nopt independently chooses direct `console.error` debug calls when either `DEBUG_NOPT` or `NOPT_DEBUG` is a nonempty string, including `"0"`; raw argv and parsed intermediate values enter the diagnostics. Supports-color inspects exact raw argv flags, `FORCE_COLOR`, `CI`, `TRAVIS`, `CIRCLECI`, `APPVEYOR`, `GITLAB_CI`, `CI_NAME`, `TEAMCITY_VERSION`, `COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `TERM`, and per-stream TTY; Chalk uses the cached stdout result. Cwd controls default start/path flags and relative files; `HOME`/OS home drive `~/`. See exact contracts below. | `tests/test.js` defaults checks; debug/TTY untested |
 
-`package.json` has no `engines` pin. The indexed `.travis.yml` selects Node major versions `"6"` and `"8"` (not an exact release, platform/error locale or live test-run record); `bin/license-checker` uses `#!/usr/bin/env node`. Thus `TypeError` and attempted property, `SyntaxError` and bad token/location, or POSIX `ENOENT`/failed open/supplied path are usable controlled semantics, but exact Node/V8/OS-generated messages and property layouts cannot be inferred as a single baseline. Artifact consumers should keep native details under a named runtime assumption or treat exact spelling/layout as uncertain, and must not silently turn any of these into application-authored console messages.
+## Function Inventory
 
-**Error-as-data consequences.** An Error result is truthy. In `flatten`, only enumerable own keys from `Object.keys(options.customFormat)` can act as custom keys; neither `message` nor `stack` is an application-injected default. A native FS Error can expose enumerable syscall fields (commonly `errno`, `code`, `syscall`, `path` in Node); if present, each passes through the usual projection rules, including a manifest/graph value or subsequent native field assignment overriding its default. In particular a truthy `json.path` can keep the record's path, rather than copying the failure path, because `flatten` projects `path` after custom defaults. A returned Error with no enumerable keys still activates the truthy-format license-text/copyright gates and renders with the default CSV/Markdown column rules; don't equate truthy Error with format absent. `null`, unlike Error, throws during the per-record property lookup above. The source does not assign error property values, order or names itself.
+Levels are longest application-call distance ignoring recursion inside a strongly connected component; `flatten → flatten` cannot satisfy a strictly decreasing level and is explicitly collapsed. Callbacks are included with their owner, with nested lexical calls credited to the owning operation (not new dispatch slices). CGC named CALLS are supplemented by whole-file evidence where import aliases or callback dispatch are unresolved; e.g. CGC `flatten`'s `fs.readdirSync` refers to Node filesystem, not the identically named scoped-reader function.
 
-### F-010: Controlled native sink failures and exact diagnostic streams
+| Function / file | Item, level, role | Application calls | Libraries / runtime calls |
+|---|---|---|---|
+| `<entry>` / `bin/license-checker` | F-001 L4, invoke and early decisions; async callback handles format/sink | `parse`, `init`, `shouldColorizeOutput`, `asCSV`, `asMarkDown`, `asSummary`, `asTree`, `asFiles` | chalk blue/dim/green, mkdirp.sync, path.dirname, fs.writeFileSync, JSON.stringify, console.error/warn/log, process.exit |
+| `shouldColorizeOutput` / `bin/license-checker:107` | F-001 L0, key color gate | — | — |
+| `raw`, `has`, `clean`, `setDefaults`, `parse` / `lib/args.js:41,46,59,65,88` | F-001, L0/L1/L1/L2/L3; parse, cooked presence, discard remainder, apply defaults, public parse | `raw→—`, `has→raw`, `clean→raw`, `setDefaults→clean`, `parse→clean,setDefaults` | nopt, chalk.supportsColor, process.argv/cwd |
+| `exports` (license) / `lib/license.js:22` | F-003 L0, classify one string | — | SPDX parse, regex test/exec, replace |
+| `exports` (licenseFiles) / `lib/license-files.js:14` | F-003 L0, find first candidate per class | — | path.basename/extname, regex test |
+| `parseJson` / `lib/index.js:593` | F-002 L0, load custom config | — | fs.readFileSync, JSON.parse, Error |
+| `include` / `lib/index.js:56` | F-004 L0, custom suppression predicate | — | — |
+| `flatten` / `lib/index.js:27` | F-004 L1, select and enrich package nodes; also F-003 evidence acquisition | `include`, `license`, `licenseFiles`, `flatten` | fs.existsSync/readFileSync/readdirSync/lstatSync, path.join/relative/basename/extname; built-in Object/Array/String. Inline callbacks: custom keys, array license entries, notice filter, license files and their copyright filters, notice files, and dependency relay. |
+| `colorizeString`, `transformBSD`, `spdxIsValid`, `invert` / `lib/index.js:318,358,362,361` | F-005 L0/L0/L0/L1, license sentinel formatting and exclusion predicates | `invert(spdxIsValid)` returns runtime negating callback invoking `spdxIsValid`; other helpers none | chalk.bold.red; spdx-correct |
+| `init` / `lib/index.js:261` | F-005 L2 (graph read F-004, policy checks F-006), scan, sort, filter, enforce and callback | `parseJson`, `flatten`, `colorizeString`, `transformBSD`, `spdxIsValid`, `invert` | read-installed, debug log/error, spdx-correct/satisfies, console.error/process.exit, Error, built-in Object/Array/String. Inline callbacks: policy list trim, resolver, selector/normalizer, per-record/per-license exclusion, package whitelist/blacklist/private restriction, policy matching. |
+| `asTree`, `print`, `asSummary` / `lib/index.js:475,471,479` | F-007 L0/L1/L0, tree wrapper/log and count aggregation | `print→asTree`; others none | treeify.asTree(sorted,true), console.log for print |
+| `asCSV`, `asMarkDown`, `asFiles` / `lib/index.js:508,571,610` | F-007 L0, serializers and per-package copies | — | built-in array/string/object; mkdirp.sync, path.join/dirname, fs.existsSync/readFileSync/writeFileSync, console.warn for copies |
+| `Stack`, prototype `add`, `test`, `done` / `lib/stack.js` | Out of scope: unused callback barrier, L0/L1/L0/L1 | `add` wrapper and `done` call `test`; `test` invokes supplied callback | Function.apply/call |
+| `<entry>` / `scripts/contrib.js` | Out of scope: maintainer contributor refresh | — | path.join, GitContributors.list, format-package-json, console.log |
 
-**Indexed evidence and runtime boundary.** `/workspace/bin/license-checker` renders before choosing a sink. `out` calls `mkdirp.sync(path.dirname(args.out))`, then `fs.writeFileSync(args.out, formattedOutput, 'utf8')`. `/workspace/lib/index.js:asFiles` calls `mkdirp.sync(outDir)` before iteration. The positive branch is exactly `licenseFile && fs.existsSync(licenseFile)` — **not** a regular-file or readability test. Then `fs.readFileSync(licenseFile)` supplies **no encoding** (native byte-buffer read); only after a successful read does it derive `path.join(outDir, moduleName + "-LICENSE.txt")`, create the destination's parent and call `fs.writeFileSync(outPath, fileContents, "utf8")`. Relative read paths are passed to `fs` as stored, not resolved against `--start`. There is no catch around these calls and no recovery/rollback. Falsy/missing path and a thrown read are distinct: only the former path produces the app's missing-license warning and continues.
+F-001 owns invocation parsing/early decisions, while final routing in its callback is specified under F-007; no synthetic end-to-end checklist item.
 
-`/workspace/node_modules/mkdirp/index.js:sync` (indexed `0.5.6`) resolves the directory path, attempts `mkdirSync`, and on `ENOENT` creates ancestor/retries. For other mkdir errors it tries `statSync`; if stat throws or proves the target is not a directory, it throws the **original mkdir error**, not the stat error nor an application-generated `ENOTDIR` replacement. A successful stat of an existing directory lets mkdirp return. It does not stat/check the final report/copy filename. CLI import `require('fs')` is Node's built-in; `File` queries for `lib/fs.js`, `internal/errors.js`, `src/node_file.cc` and native errno definitions returned no implementation in the index; `list_indexed_repositories` confirmed `/workspace` indexed. Indexed runtime configuration (`package.json` has no `engines`; `.travis.yml` says Node majors `6` and `8`) does not pin native diagnostics. No source was run to obtain messages.
+## Value-Transformation Tables
 
-**Supported test profile, not a claim about all runtimes:** use modern Node 22-style errno formatting on Linux x86-64 with an ordinary local POSIX filesystem (directory can be opened read-only, reading it as bytes fails with `EISDIR`; opening it for writing fails with `EISDIR`; `mkdir` over an existing file fails with `EEXIST`). Assume native formatter uses English libuv error text, exact syscall label and quotes a path when supplied. For the unencoded `readFileSync` directory case, the modeled error originates in the `read` on an opened descriptor, not in `open`; no path is attached to that `read` diagnostic. Keep LF only; exclude runtime-added stack, source excerpts and banner, per workspace rule. Run as a normal user with the indicated paths accessible, all non-conflicting destination parents writable, no concurrent FS changes, no debug, no color, no preloaded uncaught-exception handlers, and an error-free scan callback. The strings below are exact **under this named diagnostic profile**; their native English wording, quoting and path inclusion are not source-authored or historical runtime pins.
+### F-003: one-license classification (`lib/license.js`)
 
-Use the canonical `/scan` fixture and `--start /scan --relativeLicensePath --customPath /scan/format.json --json --no-color`. Define this shared **complete warning prefix** `W`, in exact order, ending LF after gamma:
+First try `spdxExpressionParse(str || '')`; if successful return original `str` byte-for-byte; catch anything from this probe. If truthy, `str = str.replace('\n', '')` (first LF only; truthy non-string can throw outside catch). Then first matching row wins:
 
-```text
-no license file found for: app@1.0.0
-no license file found for: beta@1.0.0
-no license file found for: deep@1.0.0
-no license file found for: devtool@1.0.0
-no license file found for: gamma@1.0.0
+| Order | Exact predicate | Return |
+|---|---|---|
+| 1 | `typeof str === 'undefined' || !str` | `Undefined` |
+| 2 | `/The ISC License/` | `ISC*` |
+| 3 | `/ermission is hereby granted, free of charge, to any/` | `MIT*` |
+| 4 | `/edistribution and use in source and binary forms, with or withou/` | `BSD*` |
+| 5 | `/edistribution and use of this software in source and binary forms, with or withou/` | `BSD-Source-Code*` |
+| 6 | `/DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE/` | `WTFPL*` |
+| 7 | `/\bISC\b/` | `ISC*` |
+| 8 | `/\bMIT\b/` | `MIT*` |
+| 9 | `/\bBSD\b/` | `BSD*` |
+| 10 | `/\bWTFPL\b/` | `WTFPL*` |
+| 11 | `/\bApache License\b/` | `Apache*` |
+| 12 | `CC0_1_0` below | `CC0-1.0*` |
+| 13 | `/\bGNU GENERAL PUBLIC LICENSE\s*Version ([^,]*)/i` | `'GPL-'+version+'*'`; capture `[1]` kept raw; append `.0` to a one-character capture |
+| 14 | `/(?:LESSER\|LIBRARY) GENERAL PUBLIC LICENSE\s*Version ([^,]*)/i` (table-escaped pipe) | `'LGPL-'+version+'*'`, same capture rule |
+| 15 | `/[Pp]ublic [Dd]omain/` | `Public Domain` |
+| 16 | `IS_URL.exec(str) \|\| IS_FILE_REFERENCE.exec(str)` | `'Custom: ' + match[1]` |
+| 17 | No match | `null`, never original text |
+
+```js
+var CC0_1_0 = /The\s+person\s+who\s+associated\s+a\s+work\s+with\s+this\s+deed\s+has\s+dedicated\s+the\s+work\s+to\s+the\s+public\s+domain\s+by\s+waiving\s+all\s+of\s+his\s+or\s+her\s+rights\s+to\s+the\s+work\s+worldwide\s+under\s+copyright\s+law,\s+including\s+all\s+related\s+and\s+neighboring\s+rights,\s+to\s+the\s+extent\s+allowed\s+by\s+law.\s+You\s+can\s+copy,\s+modify,\s+distribute\s+and\s+perform\s+the\s+work,\s+even\s+for\s+commercial\s+purposes,\s+all\s+without\s+asking\s+permission./i;
+var IS_URL = /(https?:\/\/[-a-zA-Z0-9\/.]*)/;
+var IS_FILE_REFERENCE = /SEE LICENSE IN (.*)/i;
 ```
 
-In every failure case below, stdout is exactly `""`, status **1** (uncaught runtime exception), and stderr is exactly the stated normalized bytes under the profile. There is no `Found error` line because the scan callback itself was successful. The report string was computed but discarded when the selected sink failed.
+### F-003/F-004: case selection, license and non-license fields
 
-| Case and controlled setup | Failing operation and **complete stderr** (JSON string notation or `W` concatenation) | Side effects and stopping point |
-|---|---|---|
-| **Report parent mkdir failure.** Cwd `/scan`; `/export` exists as a regular file. Select `--out /export/report.json` with no `--files`. | `mkdirSync("/export", 0777)` → `EEXIST`, `syscall:"mkdir"`, `path:"/export"`; `statSync("/export")` succeeds but is not a directory → original error. `"Error: EEXIST: file already exists, mkdir '/export'\n"` | `/export` unchanged, no report write attempted. If selecting `--files /export` instead under the same conditions, identical failure before first record and zero copy warnings. |
-| **Report write failure.** Cwd `/scan`; writable `/export` is a directory; `/export/report.json` already exists **as a directory**. Select `--out /export/report.json` with no `--files`. | Parent mkdirp accepts `/export`. Native `writeFileSync` fails to open target for writing (`EISDIR`, `syscall:"open"`, `path:"/export/report.json"`). `"Error: EISDIR: illegal operation on a directory, open '/export/report.json'\n"` | Target remains a directory; no report is written anywhere, no fallback to stdout. This is not a parent mkdir error. |
-| **License copy read failure.** Cwd `/other`; `/scan` and its fixtures unchanged. Give `/other/node_modules/alpha/LICENSE` the exact bytes `"alpha from cwd\n"`, and make `/other/node_modules/kappa/README.md` a searchable **directory**; `/export` initially empty/writable. Select `--files /export` with no `--out`. | `existsSync("node_modules/kappa/README.md")` true in `/other`; unencoded `readFileSync("node_modules/kappa/README.md")` opens directory then fails byte read (`EISDIR`, `syscall:"read"`, no path in modeled diagnostic). `W + "Error: EISDIR: illegal operation on a directory, read\n"` | `/export/alpha@1.0.0-LICENSE.txt` remains exactly `"alpha from cwd\n"`; all five earlier warnings remain. No kappa missing-file warning, destination construction/write for kappa is not reached, local and later records are not visited. Source scanning was not broken because it reads under `/scan`, whereas the copy uses cwd. |
-| **License copy write failure.** Cwd `/scan`; `/export` writable, initially contains only directory `/export/kappa@1.0.0-LICENSE.txt`; source kappa README still a normal readable file. Select `--files /export` with no `--out`. | Kappa source buffer read succeeds; parent `/export` accepted; `fs.writeFileSync` can't open target directory for writing (`EISDIR`, `syscall:"open"`, `path:"/export/kappa@1.0.0-LICENSE.txt"`). `W + "Error: EISDIR: illegal operation on a directory, open '/export/kappa@1.0.0-LICENSE.txt'\n"` | Alpha's copied bytes remain exactly `"Copyright (c) Alpha\n\nCopyright (c) Other\n\nLicense \"body\"\n"`, kappa target stays a directory, no kappa warning, local and later records are not visited. |
+* Start `{ licenses: 'UNKNOWN' }`; add private before rejecting duplicates and scope. On truthy `data[key]` return without descending. Reject `(production && extraneous) || (development && !extraneous && !root)` without descending; both flags together generally leave root alone. Insert record before recursive visits; traverse `Object.keys(dependencies)` in enumeration order, skip already present key. Finally delete own key if `!name || !version`.
+* `include(property) = customFormat === undefined || customFormat[property] !== false`. A null schema causes `TypeError` e.g. `Cannot read properties of null (reading 'repository')`; no validity schema upstream. If `repository` included, truthy, object and `.url` string, chain in order: `.replace('git+ssh://git@', 'git://')`, `.replace('git+https://github.com', 'https://github.com')`, `.replace('git://github.com', 'https://github.com')`, `.replace('git@github.com:', 'https://github.com/')`, `.replace(/\.git$/, '')`. Literal replacements are first only; last is end-anchored. URL object and author overrides as in input inventory.
+* Execute custom overlay before path/files (iteration in `Object.keys(customFormat)` order). For an included truthy manifest value only copy if typeof `'string'`; for an included falsy value copy default verbatim. Then overwrite `path` if included and nonempty string. Custom schema may be primitive, array or Error; not validated. Errors and alternative shape covered below.
+* `licenseData = json.license || json.licenses || undefined`. Nonempty array: map object → `license.type || license.name` (null causes unchecked-access TypeError); string → unchanged; other → undefined. Truthy object with truthy `type || name` → run classifier; else truthy string → classifier; remaining truthy shapes leave current value. No truthy licenseData: if classifier on readme truthy, assign second evaluation of that same classifier. Any resulting one-element array collapses once to its first element; no normalization of its strings, including guessed markers, commas or custom prose.
+* `lib/license-files.js`: enumerate input for each regex in this exact order, append only the first hit in caller's `readdirSync` order. Compare `path.basename(filename, path.extname(filename)).toUpperCase()` to `/^LICENSE$/`, `/^LICENSE\-\w+$/`, `/^LICENCE$/`, `/^LICENCE\-\w+$/`, `/^COPYING$/`, `/^README$/`. Same precedence lane cannot replace a non-file first hit. NOTICE is separate, uppercase filename then basename, then `.replace(path.extname(filename), '')` (first replacement), exact `NOTICE`. For each candidate, lstat isFile only.
+* For **each** regular candidate, reclassify only if `!licenses || licenses.indexOf('UNKNOWN') > -1 || licenses.indexOf('Custom:') === 0`. Its content may leave `null`, letting the next candidate run. `Undefined` is truthy and stops fallback, as does a guessed `MIT*` from README. Arrays use indexOf by element, not substring. Only candidate at original index zero may populate `licenseFile`, `licenseText`, `copyright`, even if later candidate provided the license. Store paths absolute by normal CLI scan or relative to root's `json.path` with the flag; notice overwrites on each matching regular file (last wins).
+* Text if included and custom format truthy: `_args && !_args.csv ? content.trim() : content.replace(/"/g, "'").replace(/\r?\n|\r/g, " ").trim()`. Thus JS caller through `init` without csv preserves interior newline/quotes; even if JSON wins output, a simultaneous csv flag changes this transform. Read again if cached content is falsy.
+* Copyright if included and custom truthy: `.replace(/\r\n/g, '\n').split('\n\n')`; keep `value.startsWith('opyright', 1) && !value.startsWith('opyright notice', 1) && !value.startsWith('opyright and related rights', 1)`; then keep `index === 0 || value !== list[0]` (duplicates of *first* only). If at least one, assign first `.replace(/\n/g, '. ').trim()`; append `*` if more than one. Otherwise retain default/absence.
 
-**Optional read-denial discriminator:** instead of the kappa directory in the cwd `/other` read case, make it an ordinary file with mode `000`; require unprivileged effective UID, no DAC override capability or ACL grants, and searchable parent dirs so `existsSync` is true. Now the read attempt fails at `open` with `EACCES`, expected normalized stderr `W + "Error: EACCES: permission denied, open 'node_modules/kappa/README.md'\n"` under the same formatting profile. Unlike the descriptor-based `EISDIR` line, the native `open` error has the relative string passed by the application, not `/scan/...`. Side effects and iteration cutoff are the same. If that path does not exist at all, it is not this failure case: the source warns for kappa and continues.
+#### F-003: failure paths and exact diagnostic boundaries
 
-**Gate decision:** source grounds the exact native call, syscall family and supplied path, absence of catch/extra stream writes, and persistence or absence of all fixture outputs. For portable verification use these controlled failure semantics; byte-assert the diagnostic line only under the explicit native profile (without runtime stack/excerpt/banner). The unavailable built-in implementation is not a blocker for F-010 and is not license-checker text to duplicate unconditionally.
+Only the SPDX **probe** in `lib/license.js:24–29` catches errors. Its parser's exception (including an unchecked-access TypeError in the parser) is discarded without logging; the classifier proceeds to its first-LF removal and ordered matching. No match itself is `null`, not an error. For CLI scans, `flatten` does not catch metadata or filesystem failures below; an escaping exception prevents the scan callback from returning a report. No `Found error` prefix, no `no license file found for: ...` warning (that warning belongs to F-007 `asFiles`), no JSON/CSV/tree for the failing scan. Under default Node uncaught-exception handling, stderr carries the error type/message and process exits **1**; stack excerpts and line decoration are runtime artifacts. Independent output already written (e.g. enabled debug logging or a CLI option warning) remains written.
+
+| Concrete trigger / path into code | Diagnostic or non-error outcome |
+|---|---|
+| Indexed SPDX parser rejects classifier input, e.g. `"MIT\n"` scanner reaches LF after MIT | Probe error swallowed; first LF removed, MIT regex yields `MIT*`. It does **not** retry SPDX on the modified string or print the scanner error. |
+| Manifest `license: {"type": 7}` | `lib/index.js:134–135` passes number `7` to classifier. Its probe fails and is caught; `lib/license.js:31` evaluates `str.replace('\n','')` outside the catch. Assumption: supported V8 renders `TypeError: str.replace is not a function`. There is no string coercion before this operation. |
+| Manifest `licenses: [null]`, no truthy singular `license` | `lib/index.js:124–129` sees `typeof null === 'object'` and evaluates `license.type` first, before `.name`; skips ordinary postprocessing. Assumption: modern V8 emits `TypeError: Cannot read properties of null (reading 'type')`; legacy V8 may emit `TypeError: Cannot read property 'type' of null`. |
+| Manifest `licenses: [{"type":7}]` and an existing regular license candidate | Object entry maps to `7`, single-element array collapses at `:143–147`; candidate reaches `:168` and `7.indexOf` is not callable. Assumption: supported V8 emits `TypeError: moduleInfo.licenses.indexOf is not a function`. With **no** regular candidate this site is not reached; downstream F-005/F-006 may hit their own `.indexOf` instead, depending on flags. |
+| Truthy malformed manifest `readme: 7` and truthy normalized package path | Use manifest `description:"Present"` to avoid the dependency's earlier description derivation; reader preserves truthy readme, then `lib/index.js:114` tests `json.readme.toLowerCase()` even if the package has a known manifest `license`. Assumption: supported V8 emits `TypeError: json.readme.toLowerCase is not a function`. Without the nonempty description, the manifest normalizer may instead fail first at its own `.trim()` (outside this stage). |
+| No `README.md` at fallback existence check, or no package directory at directory existence check | Skip the respective read or directory enumeration; no F-003 diagnostic. These checks are not guarantees that the later read/enumeration succeeds. |
+| Existing `README.md` selected for direct fallback, but read denied | Uncaught filesystem Error from `lib/index.js:118`, before the license-data branch. Assumption: denied POSIX `open` at fixture package `g` gives `Error: EACCES: permission denied, open '/audit/desk/node_modules/g/README.md'` (same native message form as in F-002; exact origin/errno is runtime-dependent). If a directory named `README.md` reaches this fallback, there is **no** `.isFile()` gate here: Assumption: Linux/macOS Node returns EISDIR, typical `Error: EISDIR: illegal operation on a directory, read`; inclusion of a path in that native message is uncertain. This is separate from rejecting a directory as a license-file candidate. |
+| `existsSync(json.path)` succeeds but directory enumeration is denied | Uncaught filesystem Error at `:152`. Assumption: on supported POSIX Node, the relevant failure is `Error: EACCES: permission denied, scandir '/audit/desk/node_modules/d'` if permissions deny `readdirSync` at that path. |
+| Candidate disappears between directory listing and lstat | Uncaught filesystem Error at `:166` (license) or `:229` (notice), **not** a skip. Assumption: POSIX Node ordinary missing candidate yields e.g. `Error: ENOENT: no such file or directory, lstat '/audit/desk/node_modules/d/NOTICE'`. |
+| Regular candidate exists at lstat but opening it to read is denied | Uncaught filesystem Error at `:170` when reclassifying, at `:183` for text or at `:195` for copyright if it wasn't already read. Assumption: POSIX Node denied opening fixture `d`'s license yields `Error: EACCES: permission denied, open '/audit/desk/node_modules/d/LICENSE'`. A known license plus absent/disabled text and copyright may avoid the read entirely. |
+| License or notice candidate is a directory or symlink **as lstat sees it** | `.isFile()` false, skip with no diagnostic. In particular a readable symlink pointing to a regular file is not accepted. NOTICE content is never read, so making a regular notice unreadable does not itself fail; failure requires an earlier directory/listing/metadata error. |
+
+These are source sites and derived examples, not runtime transcripts. Indexed code supplies the operations and lack of handlers; Node's native error constructors and V8 wording are not indexed. Legacy-vs-modern wording is not an application-defined choice. The changelog's historical “EISDIR, illegal operation on a directory” note concerns why the license-candidate `lstat().isFile()` was added; it is not a literal that the application prints.
+
+### F-005/F-006: postprocessing and policy
+
+1. Parse policy list before I/O, choose onlyAllow then let failOn replace it in JS if both truthy (CLI rejects), split `';'`, `.trim()`, discard empty substrings.
+2. Compile `exclude` after flatten but before sorting (when truthy): `.match(/([^\\\][^,]|\\,)+/g).map(license => license.replace(/\\,/g, ',').replace(/^\s+|\s+$/g, ''))`. No match is `null`, `.map` throws `TypeError: Cannot read properties of null (reading 'map')`. Literal comma escapes preserved as commas. Iterate sorted package keys in JS lexical UTF-16 order. On truthy `private` replace license with `UNLICENSED` (bold red if enabled); next if falsy license replace with `UNKNOWN` (same color rule). If `unknown` and licenses truthy and not strictly `'UNKNOWN'`, replace with colored/normal `UNKNOWN` only if `.indexOf('*') > -1`. Consequently `['MIT*','ISC']` does not match `'*'`; `['*','ISC']` does. `onlyunknown` retains if `.indexOf('*') > -1 || .indexOf('UNKNOWN') > -1`, also works on colored UNKNOWN substring. Initial `UNKNOWN` stays plain unless another branch replaces it; lower-case `Undefined` never matches.
+3. If excludes: map literal `'BSD'` to `'(0BSD OR BSD-2-Clause OR BSD-3-Clause OR BSD-4-Clause)'`. Partition `spdxCorrect(spdx) === spdx` vs inverse. Combine valid entries into `'( ' + entries.join(' OR ') + ' )'`, including empty `(  )`. Iterate `Object.keys(sorted)` (`lib/index.js:368–399`) **one record at a time**. Copy rows with falsy licenses; otherwise iterate `[].concat(licenses)`. If `license.indexOf('UNKNOWN') >= 0`, assign this record to `filtered` within its own turn, even if another element previously or subsequently matches. Else, if the element contains `'*'` anywhere, truncate **last character** (`substring(0,length-1)`); then expand exact BSD as above. Set `licenseMatch=true` for exact invalid-list hit, or if `spdxCorrect(license)` is truthy and `spdxSatisfies(spdxCorrect(license), spdxExcluder)`; do not break and do not clear match. After the inner loop, assign the record again or for the first time if no element matched. A successful turn retains the row if any element took the UNKNOWN branch or if none matched. The UNKNOWN branch changes **retention only**: it never deletes or reinserts a key, cannot run outside that record's turn, and does not change the retained records' relative lexical order. Case-sensitive raw comparisons; malformed later elements can still throw even after an UNKNOWN assignment. Disjoint custom text generally remains because correction returns null.
+4. `packages` truthy: split `';'` (no per-token trims), rebuild restricted from filtered for exact keys in list, in `Object.keys(filtered)` order rather than list order. `excludePackages` truthy: independently rebuild from **filtered**, not whitelist, retaining nonmembers in the same relative order. `excludePrivatePackages`: walk filtered keys, delete truthy restricted `.private`; survivors are not reordered. No error merely because final result empty.
+5. `failOn`: exact `.indexOf(restricted[item].licenses)` on list of strings, so arrays do not match. Stderr `Found license defined by the --failOn flag: "<licenses>". Exiting.` then exit **1** on first. `onlyAllow`: OR across tokens of `restricted[item].licenses.indexOf(k) !== -1` (substring on scalar, element on array); if none, stderr `Package "<item>" is licensed under "<licenses>" which is not permitted by the --onlyAllow flag. Exiting.` then exit **1**. JS concatenation joins arrays with commas and no spaces. ANSI sentinels, when present, are part of the checked/emitted value (e.g. exact failOn may miss them).
 
 ## Output Field Contract
 
-Record map keys are sorted package IDs, except that mixed license exclusions can insert a record early within its visit (still sorted across visits), package filters preserve that order, and CLI key recoloring deletes/reinserts. Within a record, use JavaScript own-key order (integer-index keys first in ascending numeric order, then insertion order; overwrite retains position). The exact insertion schedule is:
+Record map starts sorted by key `<name>@<version>` (UTF-16 lexical), subject to CLI color rewrite. Record field order comes from first assignment, not final value, and JS own-property enumeration (array-index keys first in ascending numeric order, then other strings in insertion order). Ordered first-assignment sites: `licenses` always; `private` if source truthy; `repository` if eligible; `url` if object url; `publisher`, `email`, `url` if truthy eligible author fields; `dependencyPath` if unknown (even when undefined, which JSON omits); included custom keys in Object.keys order as described above; `path`; then `licenseFile`, `licenseText`, `copyright`; then `noticeFile`. Updating earlier fields never moves them. Other fields only as custom keys. Undefined object properties disappear in JSON; undefined array entries serialize as null. Explicit `null` default remains in JSON unless overwritten. Sentinels: `"UNKNOWN"` initial and falsy result; `"UNLICENSED"` from private; `"Undefined"` from classifier falsy input; heuristic star outputs and `Custom: ` exactly as above. Missing CSV ordinary fields are `""`; missing custom fields / missing Markdown repository interpolate literally `undefined`.
 
-1. `licenses` first (`UNKNOWN`), then `private` if truthy input. Final license writes never move the field. Array elements originate from declaration order.
-2. `repository`, then `url` from `url.web` if applicable, then `publisher`, `email`, then `url` from author (reuses any reserved URL position). The three author-derived assignments require truthy object `json.author` plus their individual `include` and member-truthiness gates.
-3. `dependencyPath` for `unknown`, then arbitrary custom keys in `Object.keys(customFormat)` order, then `path` from resolver. An undefined custom/native assignment reserves the key for tree but is omitted by JSON. Truthy non-string custom source reserves nothing.
-4. First qualifying index-0 file assigns `licenseFile`, `licenseText`, `copyright` in that order where gates allow; previously populated custom keys keep their first insertion position. Finally assign `noticeFile` when any regular notice exists; if more than one, last value wins.
-
-| Output | Exact representation |
+| Output | Raw report and whitespace |
 |---|---|
-| JSON | `JSON.stringify(records,null,2) + '\n'` (2-space increments, LF, string escapes as JS JSON including no replacement for `<>&`, undefined object fields omitted, undefined array slots → `null`). Stdout appends one further LF; `--out` no added LF. Empty: file `{}\n`, stdout `{}\n\n`. |
-| Tree | treeify `asTree(records,true)`, own keys, nested arrays with numeric indexes. Each branch has `├─ ` or `└─ `, ancestry columns `│  ` or three spaces, scalar `: <value>`, no scalar suffix for objects/null. Each emitted line including last has LF; empty string for no keys; stdout adds LF. |
-| Summary | Count by JS string coercion of each truthy `.licenses`; arrays join by comma, no splitting. Plain object counts; collect keys in JS order; `.sort((a,b) => b.count-a.count)` stable on current Node, ties follow initial key order; copy to plain object (integer-index keys can enumerate first regardless of insertion). Render with treeify as above. |
-| CSV | Default header `"module name","license","repository"`; optional `"component",` prepended if prefix is truthy. In that case each data row starts `"<prefix>",`. Default row `"<id>","<licenses or empty>","<repository or empty>"`; custom nonempty format header uses `"module name"` then quoted custom field names in their order (even false); row uses JS concatenation around each `module[item]` including literal `undefined`, `null` and array commas. No CSV quote escaping beyond prior `licenseText` transform. Join lines with LF; no final LF on file, one on stdout; zero records still header. |
-| Markdown | Default per record `[<id>](<repository>) - <licenses>`. Custom nonempty format per record ` - **[<id>](<repository>)**` then `    - <field>: <value>` for every custom key in order, even false. No escaping. Missing values stringify as `undefined`. Join LF, CLI adds LF (including empty); stdout adds a further LF. |
-| Files | App computes report first even when `files` is selected; creates output directory and scoped subdirectories as needed. For each existing `licenseFile` read bytes and write to `path.join(files,moduleName + "-LICENSE.txt")` (no newline/contents modification). Relative source paths resolve against current working directory, not `start`. Scope slash creates a subdirectory. `--out` creates dirname and writes report; neither sink prints report to stdout. |
+| JSON | `JSON.stringify(records,null,2) + '\n'`, LF, two-space indent per nesting, JS string escaping, `{}` for no records. File ends in one LF, stdout two. |
+| CSV | Default header `"module name","license","repository"`. Prefix prepends `"component"` and each row's quoted `csvComponentPrefix` if truthy. Nonempty custom schema header/rows: `"module name"` then all own keys (even disabled ones), key then JavaScript interpolated values; truthy prefix prepended. Default rows key/licenses-or-empty/repository-or-empty. Each field double-quoted by concatenation; **no CSV quote escaping**. Default license array comma-joins inside quote; records joined with LF, no raw trailing LF, stdout one. Header emitted even for zero records. |
+| Markdown | Default lines `[<key>](<repository>) - <licenses>`; custom nonempty schema emits ` - **[<key>](<repository>)**` and `    - <item>: <value>` per key, including disabled ones. No escaping. Helper joins with LF and adds **no terminator of its own**; an interpolated value can already end in LF/CRLF. CLI Markdown appends one LF even for empty; stdout adds another. |
+| Tree | treeify asTree true; `├─ ` and `└─ `, prefixes `│  ` or `   ` by ancestor; no root label, non-object leaves `: ` plus value, arrays descend through indices; object/null no value printed, note `(circular ref.)` for ancestor identity. Raw each line ends LF, empty raw string. Stdout adds one. |
+| Summary | Truthy licenses as JS property key (`['MIT','ISC']` → `MIT,ISC`), count packages, sort descending count; ties comparator zero (modern Node stable; Assumption: supported baseline uses stable sort). Result is treeify on count map; numeric-index keys still enumerate first, standard strings follow new insertion order. Same raw/stdout LF as tree; no headings. |
+| Individual files | Byte copy named `<recordKey>-LICENSE.txt`, directory by scoped package name if present; raw source bytes preserved, no extra LF. Output report discarded; warnings as above. |
 
-Color applies to application sentinel substitutions when `args.color` truthy; file output only suppresses **key** coloring, not license value coloring if Chalk active. Colorized keys use `key.split('@')`, `chalk.blue(parts[0]) + chalk.dim('@') + chalk.green(parts[1])`, then `json[new] = json[old]; delete json[old]`, sequentially over snapshot of keys. A scoped ID loses version and has empty first piece; collisions overwrite. If color condition is true but Chalk itself disabled (e.g. forced via parsed flag that Chalk did not recognize as force, or `FORCE_COLOR=0` wins), unscoped `new === old`, and the record is deleted. This applies also before summary/file copying. The `files` option alone does not inhibit coloring.
+### F-007: Markdown newline ownership
 
-### Realistic fixture — derived from code, not executed
+Indexed `lib/index.js:571–590` returns `text.join('\n')` in **both** branches. The separators are LF, no blank line between records; the helper does not trim, normalize CRLF, escape data, or append a trailing separator. Indexed `bin/license-checker:84–103` takes the Markdown branch only if JSON and CSV were not selected, appends one `'\n'` to the helper's return value, and passes that string unchanged to `fs.writeFileSync` for `--out`. With no output path or copy flag it makes a single `console.log(formattedOutput)` call. Assumption: ordinary Node console writes a single string as supplied, plus one final LF (not a platform CRLF conversion); `%` in the string is not a format placeholder for other arguments here. Neither helper nor sink strips existing CR/LF. Success exit is 0; `--files` still formats and appends the LF but then discards the string. The Markdown source tests (`tests/test.js:41–44,95–105,647–656`) inspect a first line or substring only, not terminators, multi-row spacing, or destinations.
 
-Working directory `/scan`; UTF-8 files below are named relative to `/scan`. All JSON entries are complete file bodies; use one LF after each text file's last displayed line. `node_modules` directories implied by file paths; all files regular except `theta/LICENSE` (directory); no unlisted files. Run logical input `--start /scan --json --relativeLicensePath --customPath /scan/format.json`. Numeric/wildcard dependency strings are npm requirements, not discovered via the network.
+Use the realistic fixture below for these worked strings; quotes and escapes in this list denote the exact bytes, not a quoted output format:
+
+| Invocation variant | Helper result | File with `--out` | Stdout without `--out` or `--files` |
+|---|---|---|---|
+| Markdown, `--packages 'desk@1.0.0'`, no custom format | `"[desk@1.0.0](https://github.com/org/desk) - MIT OR ISC"` | same + `"\n"` | same + `"\n\n"` |
+| Markdown, baseline custom schema, `--packages 'i@1.0.0'` | `" - **[i@1.0.0](undefined)**\n    - name: i\n    - description: n/a\n    - licenseModified: no\n    - path: undefined\n    - licenseText: none\n    - copyright: none"` | same + `"\n"` | same + `"\n\n"` |
+| Same single-row custom variant; append `"tail":"end\r\n"` as the final schema key, absent in i's manifest | previous helper + `"\n    - tail: end\r\n"` | helper + `"\n"` (suffix `end\r\n\n`) | helper + `"\n\n"` (suffix `end\r\n\n\n`) |
+| Markdown with `--packages 'absent@9.0.0'`, with or without custom schema | `""` | `"\n"` | `"\n\n"` |
+
+As a second embedded-newline check, the baseline custom Markdown for `d` carries a single prefix `    - licenseText: ` followed by `Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License "notice"`, then helper separator `\n    - copyright: Copyright D. Second line*`. The original file's terminal CRLF within `licenseText` is removed **by upstream `content.trim()`**, not by Markdown; interior CRLF and quotes survive, with no prefixes injected into its lines. In this schema `licenseFile` and `noticeFile` are not Markdown fields, though both are in the JSON record. With both `--csv` and `--markdown` the CLI chooses CSV, not Markdown, and upstream CSV license-text sanitization follows `args.csv` even when another format wins.
+
+### F-007: filesystem sinks and error examples
+
+The only F-007 file-copy warning literal is `no license file found for: ` plus the **current map key** (possibly ANSI-decorated), printed by `console.warn` with LF to stderr. No warning for a successful copy; warnings alone do not set a failure status and processing continues. Evidence: `bin/license-checker:65–105`; `lib/index.js:610–627`; `node_modules/mkdirp/index.js:58–102` (0.5.6).
+
+`mkdirp.sync` resolves its path absolute, uses native `mkdirSync` with requested mode `0777` (effective mode subject to runtime umask), recurses on ENOENT to the parent then retries; any other mkdir error is ignored only if `statSync` succeeds and says directory. `statSync` follows a symlink to a directory; if `statSync` fails or says not a directory, the **original mkdir error** is rethrown, not the stat error. It returns the first directory created or null if none, but the app does not read that return value. `--out` calls mkdirp on `dirname(out)` and `writeFileSync(out, formattedOutput, 'utf8')`; `--files` first calls mkdirp on its full base, then for each key with truthy existing `licenseFile`, reads with no encoding (Buffer), joins the output filename, ensures its immediate parent recursively, and writes that Buffer with `"utf8"` argument (no transcoding of Buffer bytes). Relative source path is resolved from cwd. No existence check for either destination *file*, no temporary file, no cleanup/rollback. Assumption: native Node's unspecified write flag is `w`, so a pre-existing regular destination file is truncated/overwritten, not appended; failed writes can leave partial filesystem changes depending on the operation and runtime.
+
+| Fixture setup / chosen sink | First relevant operation and result |
+|---|---|
+| Existing regular `/audit/occupied`; Markdown `--out /audit/occupied/report.md` | mkdirp attempts `mkdirSync('/audit/occupied')`, catches EEXIST, stat says non-directory, rethrows EEXIST. Assumption: native diagnostic `Error: EEXIST: file already exists, mkdir '/audit/occupied'`; no report write attempted. Same error if `--files /audit/occupied` chooses this base: it fails before checking any license row, even an empty map. |
+| Existing directory `/audit/desk`; Markdown `--out /audit/desk` | `mkdirp.sync('/audit')` accepts existing directory; output open attempts to open a directory for writing. Assumption: POSIX Node diagnostic `Error: EISDIR: illegal operation on a directory, open '/audit/desk'`. No fallback to console output. |
+| Existing `/audit/secure` directory, destination `/audit/secure/report.md` denied at open | mkdirp accepts existing directory, write throws. Assumption: unprivileged POSIX Node, `Error: EACCES: permission denied, open '/audit/secure/report.md'`. If instead the parent base itself needs creation and creation under `/audit/secure` is denied, e.g. `--out /audit/secure/sub/report.md`, the error originates at mkdir: Assumption `Error: EACCES: permission denied, mkdir '/audit/secure/sub'`. |
+| Baseline relative license paths, cwd changed to `/elsewhere`; no matching files there, `--files /audit/copies` | Base is ensured, `existsSync` sees no d/g paths relative to `/elsewhere`. Warnings for all 12 current keys in map order, no copies, no normal stdout, exit 0. No automatic rebasing to `--start`. When one candidate path is simply absent at the check, it is this warning path, not an ENOENT exception. |
+| Baseline d copy, drop `--relativeLicensePath` so its source path is absolute; remove d's license **after** successful `existsSync` during copy | `fs.readFileSync` throws before creating d's destination parent (base already ensured). Assumption: `Error: ENOENT: no such file or directory, open '/audit/desk/node_modules/d/LICENSE'`. If that file exists but opening it in the copy phase is denied, same call yields Assumption: `Error: EACCES: permission denied, open '/audit/desk/node_modules/d/LICENSE'`. Distinguish from a failure during scan (F-003) before reaching F-007 at all. |
+| Copy path points to an existing directory (e.g. record's custom `licenseFile` fallback points to a directory, no regular evidence overwrites it) | `existsSync` succeeds; F-007 does **not** call lstat/isFile. Assumption: macOS/Linux POSIX Node rejects read with `Error: EISDIR: illegal operation on a directory, read`; presence of a path suffix in the native diagnostic is runtime-dependent. Contrast scan-time lstat semantics. A copy path that is a readable symlink is followed by the native exists/read operations. |
+| Baseline cwd `/audit/desk`, copy base `/audit/copies`, existing directory occupying `/audit/copies/g@1.0.0-LICENSE.txt` | d's Buffer is already copied, g's source read and destination-parent mkdir succeed, then write fails. Assumption: `Error: EISDIR: illegal operation on a directory, open '/audit/copies/g@1.0.0-LICENSE.txt'`. d's copy and earlier warnings are not rolled back; later h/i warnings do not run. |
+| Both `--files /audit/copies` and `--out /audit/skipped.md` | Copy sink wins, never open `/audit/skipped.md`. Existing `--out` nevertheless disables CLI key recoloring at `shouldColorizeOutput` before selection, so copy filenames use original keys in this case. If the chosen formatter throws before sink selection, neither sink is started (e.g. default tree with a custom row field `"hasOwnProperty":"value"` triggers treeify's `obj.hasOwnProperty(...)` call). |
+
+FS messages above are **assumptions for the exact stated failing operation on POSIX Node**; Node/libuv implementations are not indexed. CodeGraphContext establishes operation, paths, sink order, original-error propagation, lack of catch, and the warning literal. With normal uncaught-exception handling, failures escaping the callback give stderr diagnostic and exit 1, not callback `Found error` and not silent success; prior explicitly written debug output/error diagnostics/copy warnings may remain. No attempt is made to specify runtime stack traces. Source test `tests/test.js:669–685` checks the first copied filename only, not bytes, warnings, partial copies, permissions, or scoped directories.
+
+### Realistic fixture — derived from code
+
+Scan `--start /audit/desk --no-color --json --relativeLicensePath --customPath /audit/layout.json`; cwd `/audit/desk`. Inputs below are complete contents (single-line manifests; text contents expressed as JSON string escapes). Unlisted files don't exist, except listed empty directory. Names `node_modules/…` are relative to `/audit/desk`.
 
 ```text
 package.json
-{"name":"app","version":"1.0.0","description":"Root application","license":"MIT","dependencies":{"alpha":"1.0.0","beta":"1.0.0","gamma":"1.0.0","kappa":"1.0.0","letter":"1.0.0","local":"1.0.0","mono":"1.0.0","theta":"1.0.0","unmet":"1.0.0"},"devDependencies":{"devtool":"1.0.0"},"optionalDependencies":{"ghost":"1.0.0"}}
-format.json
-{"description":"n/a","audit":"unset","licenseModified":"no","publisher":false}
-node_modules/alpha/package.json
-{"name":"alpha","version":"1.0.0","repository":{"type":"git","url":"https://code.example/alpha.git"},"url":{"web":"https://web.example/alpha"},"author":"A. Dev <a@example.org> (https://author.example)","license":"MIT OR ISC","licenses":["BSD-3-Clause"],"audit":"checked","dependencies":{"alpha":"*","deep":"1.0.0","shared":"1.0.0"}}
-node_modules/alpha/LICENSE
-Copyright (c) Alpha
-
-Copyright (c) Other
-
-License "body"
-node_modules/alpha/NOTICE.txt
-Alpha notices
-node_modules/alpha/node_modules/deep/package.json
-{"name":"deep","version":"1.0.0","license":{"name":"BSD-3-Clause"}}
-node_modules/beta/package.json
-{"name":"beta","version":"1.0.0","url":{"web":"https://beta.example"},"licenses":[{"type":"BSD-3-Clause","url":"https://ignored.example"},{"name":"Public Domain"},"MIT"]}
-node_modules/devtool/package.json
-{"name":"devtool","version":"1.0.0","licenses":[{"type":"ISC"}],"audit":9}
-node_modules/gamma/package.json
-{"name":"gamma","version":"1.0.0","private":true,"license":"Apache-2.0"}
-node_modules/kappa/package.json
-{"name":"kappa","version":"1.0.0"}
-node_modules/kappa/README.md
-Apache License
-
-Automatic detection.
-node_modules/letter/package.json
-{"name":"letter","version":"1.0.0","license":"See license in MY-LICENSE.md"}
-node_modules/local/package.json
-{"name":"local","version":"1.0.0","license":"https://license.example/terms"}
-node_modules/local/LICENSE
-Permission is hereby granted, free of charge, to any
-node_modules/mono/package.json
-{"name":"mono","version":"1.0.0","license":"unrecognized terms"}
-node_modules/shared/package.json
-{"name":"shared","version":"1.0.0","license":{"type":"ISC"}}
-node_modules/spare/package.json
-{"name":"spare","version":"1.0.0","license":"Public Domain"}
-node_modules/theta/package.json
-{"name":"theta","version":"1.0.0","license":"unknown declaration"}
-node_modules/theta/COPYING
-The ISC License
+{"name":"desk","version":"v1.0.0","repository":"org/desk","author":"Ada <ada@example.org> (https://ada.example)","url":{"web":"https://desk.example"},"license":"MIT OR ISC","dependencies":{"@team/a":"1.x","b":"1.x","c":"1.x","d":"1.x","e":"1.x","f":"1.x","g":"1.x","h":"1.x","i":"1.x","missing":"1.x"},"devDependencies":{"dev":"1.x"},"optionalDependencies":{"opt":"1.x"}}
+node_modules/@team/a/package.json
+{"name":"@team/a","version":"1.0.0","license":{"name":"ISC"},"url":{"web":"https://a.example"},"dependencies":{"b":"1.x"}}
+node_modules/b/package.json
+{"name":"b","version":"1.0.0","licenses":[{"type":"BSD-3-Clause","name":"ignore"}, "MIT"],"description":"B data"}
+node_modules/c/package.json
+{"name":"c","version":"1.0.0","licenses":[{"type":"Public Domain"}]}
+node_modules/d/package.json
+{"name":"d","version":"1.0.0","license":"See license in NOT-A-CANDIDATE.txt"}
+node_modules/d/LICENSE
+"Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\"\r\n"
+node_modules/d/NOTICE
+"notice\n"
+node_modules/e/package.json
+{"name":"e","version":"1.0.0","license":"unmatched text"}
+node_modules/e/LICENSE
+<directory>
+node_modules/e/COPYING
+"GNU GENERAL PUBLIC LICENSE\nVersion 2, test\n"
+node_modules/f/package.json
+{"name":"f","version":"1.0.0","private":true,"license":"MIT"}
+node_modules/g/package.json
+{"name":"g","version":"1.0.0"}
+node_modules/g/Readme.md
+"# G\n\nA report uses MIT terms.\n"
+node_modules/g/LICENSE
+"ISC\n"
+node_modules/h/package.json
+{"name":"h","version":"1.0.0","license":"https://example.org/terms"}
+node_modules/i/package.json
+{"name":"i","version":"1.0.0","license":"unmatched"}
+node_modules/dev/package.json
+{"name":"dev","version":"1.0.0","license":"ISC","author":{"mail":"dev@example.org","web":"https://dev.example"}}
+node_modules/extra/package.json
+{"name":"extra","version":"1.0.0","license":"BSD-2-Clause"}
+/audit/layout.json
+{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}
 ```
 
-**Complete record set for the indicated invocation.** Read each row as an ordered object of the displayed pairs only. `P` means `"/scan"`, `N` means `"/scan/node_modules/"`; `P+"…"` and `N+"…"` denote string concatenation (not literal output). `L`, `D`, `A`, `M`, `Pth` mean `licenses`, `description`, `audit`, `licenseModified`, `path`; remaining field names are literal. Strings below use JSON quoting/escapes:
+Complete ordered records (one exact compact JSON record per line; line label is the emitted map key; expand with JSON format above):
 
-| ID (outer key order) | Exact ordered record |
+```text
+@team/a@1.0.0 {"licenses":"ISC","url":"https://a.example","name":"@team/a","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+b@1.0.0 {"licenses":["BSD-3-Clause","MIT"],"name":"b","description":"B data","licenseModified":"no","licenseText":"none","copyright":"none"}
+c@1.0.0 {"licenses":"Public Domain","name":"c","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+d@1.0.0 {"licenses":"Apache*","name":"d","description":"n/a","licenseModified":"no","licenseText":"Copyright D\r\nSecond line\r\n\r\nCopyright D\r\nSecond line\r\n\r\nCopyright Other\r\n\r\nApache License \"notice\"","copyright":"Copyright D. Second line*","licenseFile":"node_modules/d/LICENSE","noticeFile":"node_modules/d/NOTICE"}
+desk@1.0.0 {"licenses":"MIT OR ISC","repository":"https://github.com/org/desk","url":"https://ada.example","publisher":"Ada","email":"ada@example.org","name":"desk","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+dev@1.0.0 {"licenses":"ISC","email":"dev@example.org","url":"https://dev.example","name":"dev","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+e@1.0.0 {"licenses":"GPL-2.0*","name":"e","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+extra@1.0.0 {"licenses":"BSD-2-Clause","name":"extra","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+f@1.0.0 {"licenses":"UNLICENSED","private":true,"name":"f","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+g@1.0.0 {"licenses":"MIT*","name":"g","description":"A report uses MIT terms.","licenseModified":"no","licenseText":"ISC","copyright":"none","licenseFile":"node_modules/g/LICENSE"}
+h@1.0.0 {"licenses":"Custom: https://example.org/terms","name":"h","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+i@1.0.0 {"licenses":"UNKNOWN","name":"i","description":"n/a","licenseModified":"no","licenseText":"none","copyright":"none"}
+```
+
+#### F-007: fixture field-order verification ledger
+
+Evidence: indexed `lib/index.js:27–109` initializes license/private, writes repository and URL, then author metadata, dependency path and custom overlay; `:174–230` assigns license-file text/copyright and notices; `init` replaces license values without deleting/reinserting the field. `bin/license-checker:84–103` serializes the finished objects directly as JSON, but `lib/index.js:513–544,571–590` use the separate `Object.keys(customFormat)` column/item order for CSV and Markdown. The indexed treeify `filterKeys` iterates own `for…in` keys directly, not the schema. Assumption: supported baseline uses ordinary ECMAScript property ordering (ascending array-index keys before other own enumerable string keys, then insertion order); the baseline fixture has no numeric or special keys, so first surviving write decides its order.
+
+`C = name → description → licenseModified → licenseText → copyright`. This is the assignment order for `/audit/layout.json`, after skipping `path:false`; the later file-evidence writes of existing `licenseText` and `copyright` replace values **without moving either field**.
+
+| Fixture map row(s), in report scan order | Exact field sequence and writer checkpoints |
 |---|---|
-| `alpha@1.0.0` | `L:"MIT OR ISC", repository:"https://code.example/alpha", url:"https://author.example", email:"a@example.org", D:"n/a", A:"checked", M:"no", Pth:N+"alpha", licenseFile:"node_modules/alpha/LICENSE", licenseText:"Copyright (c) Alpha\n\nCopyright (c) Other\n\nLicense \"body\"", copyright:"Copyright (c) Alpha*", noticeFile:"node_modules/alpha/NOTICE.txt"` |
-| `app@1.0.0` | `L:"MIT", D:"Root application", A:"unset", M:"no", Pth:P` |
-| `beta@1.0.0` | `L:["BSD-3-Clause","Public Domain","MIT"], url:"https://beta.example", D:"n/a", A:"unset", M:"no", Pth:N+"beta"` |
-| `deep@1.0.0` | `L:"BSD-3-Clause", D:"n/a", A:"unset", M:"no", Pth:N+"alpha/node_modules/deep"` |
-| `devtool@1.0.0` | `L:"ISC", D:"n/a", M:"no", Pth:N+"devtool"` |
-| `gamma@1.0.0` | `L:"UNLICENSED", private:true, D:"n/a", A:"unset", M:"no", Pth:N+"gamma"` |
-| `kappa@1.0.0` | `L:"Apache*", D:"Apache License", A:"unset", M:"no", Pth:N+"kappa", licenseFile:"node_modules/kappa/README.md", licenseText:"Apache License\n\nAutomatic detection."` |
-| `letter@1.0.0` | `L:"Custom: MY-LICENSE.md", D:"n/a", A:"unset", M:"no", Pth:N+"letter"` |
-| `local@1.0.0` | `L:"MIT*", D:"n/a", A:"unset", M:"no", Pth:N+"local", licenseFile:"node_modules/local/LICENSE", licenseText:"Permission is hereby granted, free of charge, to any"` |
-| `mono@1.0.0` | `L:"UNKNOWN", D:"n/a", A:"unset", M:"no", Pth:N+"mono"` |
-| `shared@1.0.0` | `L:"ISC", D:"n/a", A:"unset", M:"no", Pth:N+"shared"` |
-| `spare@1.0.0` | `L:"Public Domain", D:"n/a", A:"unset", M:"no", Pth:N+"spare"` |
-| `theta@1.0.0` | `L:"ISC*", D:"n/a", A:"unset", M:"no", Pth:N+"theta"` |
+| `@team/a@1.0.0` | `licenses → url → C`. Initial licenses first; `url` from `url.web` before C. |
+| `b@1.0.0`, `c@1.0.0` | `licenses → C`. Plural license results replace first field; C's b description is normalized manifest string, c uses fallback. |
+| `d@1.0.0` | `licenses → C → licenseFile → noticeFile`. C's text/copyright slots precede `licenseFile` because custom defaults run first; actual content/copyright overwrite C after `licenseFile` is assigned, and notice is appended after the license loop. |
+| `desk@1.0.0` | `licenses → repository → url → publisher → email → C`. `url.web` reserves URL **before** author metadata; normalized `author.url` overwrites it afterwards without reordering. |
+| `dev@1.0.0` | `licenses → email → url → C`. No top-level URL slot or author name; author alias email is written before author alias URL. |
+| `e@1.0.0`, `extra@1.0.0` | `licenses → C`. e's later COPYING only supplies a license; skipped candidate at index zero prevents license-file/text/copyright additions beyond C defaults. |
+| `f@1.0.0` | `licenses → private → C`. `private` added right after initialization, not introduced during final license substitution; UNLICENSED replaces the earlier value only. |
+| `g@1.0.0` | `licenses → C → licenseFile`. License classification still from README, text overwritten in its existing slot with `ISC` from LICENSE; no notice. |
+| `h@1.0.0`, `i@1.0.0` | `licenses → C`. Custom-reference text and terminal UNKNOWN do not change positions. |
 
-Trace and controlled variations (same input files):
+Two schema/flag variants locate edge cases without changing the base fixture: enabling `--unknown` inserts absolute `dependencyPath` just before C (after any repository/URL/author/private slots), not at the end; a custom schema key of that name can later overwrite without moving it. Add `"10":"ten","2":"two"` in that textual order to the **end** of the baseline schema with no matching manifest keys. `Object.keys(customFormat)` begins `"2","10"`; ordinary JSON records likewise emit `"2","10"` **ahead of** `"licenses"` even though licenses was assigned first; custom CSV begins `"module name","2","10",...`, and custom Markdown emits the `2` and `10` bullets before `name`, still beneath each package heading. Treeify follows own-key order inside the row. For the baseline schema (no numeric keys), CSV/Markdown still contain a `path` column/bullet with `"undefined"`/`undefined` although JSON/tree do not contain a path field. This verifies why record order and column order must not share a single alphabetical sort or fixed schema.
 
-- Resolver reads root package and all flattened installed child names (scoped expansion if present); matches alpha's installed deep, its self `alpha` and hoisted `shared` via inheritance, preserving as object references. Missing optional ghost is removed; unmet root remains a range. `_dependencies` retains original requirements including ghost; `opts.dev=true` unmarks devtool; spare stays extraneous. Flatten follows alpha's cycle only once; the root's shared reference does not emit a second shared and the unmet placeholder is removed. `--production` removes devtool/spare, `--development` retains exactly app/devtool/spare, both retain exactly app. `--direct` skips deep due to alpha's installed loop, but still includes root physically installed children, including shared, devtool and spare with default scope; depth cutoff and mode can combine.
-- Parser validates original `MIT OR ISC`, root/shared/gamma/deep SPDX values; beta/devtool arrays bypass SPDX, devtool unwraps to ISC; `letter` is custom (file not dereferenced by its text); local's custom URL overridden from candidate text; kappa's README loaded by resolver drives both description and Apache guess, then first file is named but not needed to reclassify; mono becomes null and then `UNKNOWN`; spare matches Public Domain heuristic; theta's first candidate is a directory so no `licenseFile`/`licenseText`/`copyright`, but COPYING at index 1 classifies ISC. `gamma` is forcibly `UNLICENSED` even though its declared SPDX license is valid.
-- `--onlyunknown` → exactly kappa, local, mono, theta (in that order). `--unknown --onlyunknown` still yields those four with `UNKNOWN` and inserts their absolute `dependencyPath` after regular identity metadata and before custom keys. `--exclude 'MIT, BSD'` matches alpha (OR branch MIT), app, beta (BSD and MIT), deep (BSD), local (`MIT*` shortened); survivors devtool, gamma, kappa, letter, mono, shared, spare, theta. `--exclude 'BSD, Public Domain'` removes beta, deep, spare. `--packages 'app@1.0.0;gamma@1.0.0' --excludePrivatePackages` → only app; add `--excludePackages 'alpha@1.0.0'` and whitelist is superseded; all except alpha and gamma remain. `--failOn MIT` fails on app, not alpha; `--onlyAllow MIT` lets alpha/app/beta through and fails deep (diagnostic `Package "deep@1.0.0" is licensed under "BSD-3-Clause" which is not permitted by the --onlyAllow flag. Exiting.`).
-- CSV custom header `"module name","description","audit","licenseModified","publisher"` then alpha `"alpha@1.0.0","n/a","checked","no","undefined"`, app `"app@1.0.0","Root application","unset","no","undefined"` etc. Add `--csvComponentPrefix local-audit` → prepend `"component",` / `"local-audit",`. Alpha text in the internal CSV record is `Copyright (c) Alpha  Copyright (c) Other  License 'body'` (two spaces for two LFs), but CSV does not print that field for this format. Markdown first block uses alpha, repository, then exactly the four custom keys including `publisher: undefined`. For `--files /export` without other changes: writes alpha, kappa, local license bytes from the relative paths under `/scan`, warns for the other ten records in sort order. With `--out /export/report.json` instead, file gets the ordered map and one final LF; stdout without `--out` gets two final LFs.
-- Uncolored summary of these same records is exactly this (including LF after final printed branch; stdout adds another):
+Fixture trace: nopt reads start string, booleans and resolves existing absolute custom path; no-color and JSON disable color. `parseJson` inserts custom fallbacks in stated order. Scoped readdir yields `@team/a`, other immediate children; no inner `node_modules`; `b` resolves from `@team/a.parent.dependencies`, already-installed object, first key wins. Root deps/peer set makes all declared installed non-extraneous; `dev` only unmarked if dev enabled; `extra` never unmarked; `missing` remains string and its temporary nameless row is deleted, `opt` disappears from dependency map before traversal. Full walk and its determinism limits are below. Normalizer cleans v1.0.0, turns `org/desk` into GitHub https git repo, author data into maps, `g` readme glob reads actual mixed-case file and derives description; missing-readme placeholder elsewhere isn't a valid or recognizable license. Parse sees exact ISC, BSD-2-Clause, MIT and MIT OR ISC; plural `b` and `c` strings aren't parsed. `d` file reference first becomes Custom, is replaced by Apache*; copyright dedup selects two distinct paragraphs and emits first with `*`. `e` null → skips LICENSE directory without changing index → COPYING guess with no file path. `g` keeps readme-derived MIT* while emitting path and text from LICENSE. `h` has no candidate replacing Custom. `f` is replaced unconditionally by UNLICENSED; `i` null → UNKNOWN. NOTICE scan records `d/NOTICE`.
+
+#### F-004: deterministic fixture trace versus callback order
+
+Observed rules: `node_modules/readdir-scoped-modules/readdir.js:11–27,44–82` returns a sorted list *after* expanding scopes. `node_modules/slide/lib/async-map.js:28–53` starts callbacks in list order but concatenates successful values in **completion** order, not list order. `node_modules/read-installed/read-installed.js:199–204,234–263,268–287` reassigns existing declared dependency keys without moving them and appends new physical keys in that callback order; inheritance runs only once the graph's installed phase calls back. `lib/index.js:40–53,235–258,322` performs first-winner depth-first visits in `Object.keys` order and sorts keys **after** it collects records.
+
+Assumption: the fixture is on a POSIX filesystem, contains exactly the listed regular package directories/paths, has no path aliases or races affecting the known inputs, and uses the JS own-key ordering described above. No completion schedule is assumed for the baseline record set.
+
+| Phase | Exact baseline order and state |
+|---|---|
+| Root physical discovery / job launches | `["@team/a","b","c","d","dev","e","extra","f","g","h","i"]`; scope `@team` expands to `@team/a`; `dev` and `extra` are physically read even if dev reachability is disabled. Listing order at launch does **not** prove callback completion order. |
+| Root before reconciliation | Manifest `dependencies` insertion order `["@team/a","b","c","d","e","f","g","h","i","missing"]`, all `"1.x"`. Normalizer appends optional `opt:"1.x"`; `_dependencies` copies this pre-install map. `dev` is in `devDependencies`, not this key vector yet. |
+| Completion and optional pruning | Each successful installed node is assigned under `dep.realName`; pre-existing keys stay put. Before inheritance root graph `dependencies` is `["@team/a","b","c","d","e","f","g","h","i","missing"]` followed by **either** `["dev","extra"]` **or** `["extra","dev"]`, depending on those two completions. `missing` remains the string `"1.x"`; `opt` is removed because it is still a string at the end of physical reconciliation. `opt` remains in `_dependencies`. |
+| Inheritance and reachability | `@team/a.dependencies.b` becomes the **same object** as `desk.dependencies.b` via `a.parent = desk`; it does not create a second installation. `resolveInheritance` first calls `findUnmet` on each child in root `Object.keys` order, then recurses through object-valued dependencies and calls `findUnmet` on root; identity guards skip repeat work. No peer changes here. `unmarkExtraneous`: root, then declared installed nodes, then `dev` from root's `_dependencies` augmented by dev requirements (default); `extra` stays extraneous. |
+| `flatten` visit and insertion | Visit `desk` before descendants; visit `@team/a` and its `b` before root's later `b` edge; root skips that already-populated ID. Insert permanent records `desk,@team/a,b,c,d,e,f,g,h,i`, then the two tail entries in either order. The intervening `missing` string creates then deletes `undefined@undefined`; it is not emitted. `opt` is not visited. |
+| Postprocess | JS lexical UTF-16 sort yields the same emitted map for either tail completion order: `@team/a@1.0.0`, `b@1.0.0`, `c@1.0.0`, `d@1.0.0`, `desk@1.0.0`, `dev@1.0.0`, `e@1.0.0`, `extra@1.0.0`, `f@1.0.0`, `g@1.0.0`, `h@1.0.0`, `i@1.0.0`. This is not a requirement to sort physical edges before first-winner deduplication. |
+
+Fixture variants, with exact affected output derived from the same inputs:
+
+* `--production`: omit `dev` and `extra`; `--development`: only `desk`, `dev`, `extra`; both: only `desk`. `--direct` retains all listed rows here: hoisted `b` is already immediate; `@team/a` has no child directory entries so its declared `b` is not cleared. To distinguish depth add declared `j:"1.x"` to `b` and `node_modules/b/node_modules/j/package.json` = `{"name":"j","version":"1.0.0","license":"MIT"}`: j is emitted by default, not on `--direct`. At depth 1 with nonempty installed list and limit `0`, b's per-child loop resets `b.dependencies = {}` and calls its async-map slot back with b itself; reconciliation inserts `b.dependencies.b = b`. `flatten` suppresses this self-edge, not all edges whose child happens to have depth 1.
+* `--unknown`: add each record's own absolute `dependencyPath` before `name`, replace `d,e,g` licenses with `UNKNOWN`; `--onlyunknown` alone retains `d,e,g,i`. Without custom layout all records get absolute `path` after ordinary metadata (no custom keys or text/copyright); without relative flag d/g license paths and d notice path are absolute.
+* `--exclude 'MIT, BSD, Public Domain'`: remove `b,c,desk,extra,g`; keep `@team/a,d,dev,e,f,h,i`. MIT and BSD union valid and stay byte-identical; Public Domain corrects to null and enters invalid list. `b` matches its BSD atom and MIT, desk OR matches MIT, extra matches BSD union, g strips `*` and matches MIT; Apache* and GPL-2.0* correct to their SPDX forms but do not match. UNKNOWN remains, private UNLICENSED corrects to Unlicense (no hit), custom URL corrects to null. `--packages 'desk@1.0.0;f@1.0.0' --excludePackages 'desk@1.0.0' --excludePrivatePackages`: all baseline rows except desk and f.
+* `--failOn 'ISC'` first rejects `@team/a` with `Found license defined by the --failOn flag: "ISC". Exiting.`. `--onlyAllow 'ISC'` accepts `@team/a`, rejects `b` with `Package "b@1.0.0" is licensed under "BSD-3-Clause,MIT" which is not permitted by the --onlyAllow flag. Exiting.`.
+* Remove `--json` for each output variant. For CSV with exact schema, header is `"module name","name","description","licenseModified","path","licenseText","copyright"`; all rows derive from complete records; `path` column is `"undefined"`, d's CSV text is `Copyright D Second line  Copyright D Second line  Copyright Other  Apache License 'notice'`, with two spaces at each blank line. Default CSV omits custom layout and writes `b` license field `"BSD-3-Clause,MIT"`. Markdown custom includes `    - path: undefined`. File copies in a separate invocation of `--files /audit/copies` with same cwd: d and g only, contents exactly as fixture; the other ten records get missing-file warnings in map order.
+* Other provenance branches can be isolated without changing fixture shape: replace `e/COPYING` contents by an empty file → e license becomes `Undefined`, no copy path (index 1); remove `g/Readme.md`, use `g/README.md` containing `"ISC\n"`, and add `"readme":"ERROR: No README data found!"` to g's manifest → reader keeps explicit readme, app reloads `README.md`, recognizes exact `ISC\n` as `ISC*` after fallback (scanner rejects LF), and keeps g/LICENSE as the first file. `description` falls back to `n/a` because manifest normalizer saw the placeholder. Put `"license":{"type":"MIT","name":"ISC"}` on `@team/a` → `MIT`; set `"license":["raw spelling",{"name":"ISC"},3]` → `["raw spelling","ISC",null]` in JSON (last element is JS undefined), no scalar classifier. Put `"license":[]` on i → no new classification despite empty array, initialized `UNKNOWN` survives. Use unknown flag plus schema overlay `{"dependencyPath":"schema path"}` when resolved manifest lacks that named property → `dependencyPath` remains in its early position but now holds `"schema path"`.
+* Treeify over complete records: root skipped, package ancestors indent their fields by `│  ` except last package `i` whose fields indent `   `; within `b`, the array license label has no value and two leaves `0: BSD-3-Clause`, `1: MIT`; all record fields follow the table's order, with raw multiline d license text introduced only once after `licenseText: `. Summary raw exact output:
 
 ```text
 ├─ ISC: 2
-├─ MIT OR ISC: 1
-├─ MIT: 1
-├─ BSD-3-Clause,Public Domain,MIT: 1
-├─ BSD-3-Clause: 1
-├─ UNLICENSED: 1
-├─ Apache*: 1
-├─ Custom: MY-LICENSE.md: 1
-├─ MIT*: 1
-├─ UNKNOWN: 1
+├─ BSD-3-Clause,MIT: 1
 ├─ Public Domain: 1
-└─ ISC*: 1
+├─ Apache*: 1
+├─ MIT OR ISC: 1
+├─ GPL-2.0*: 1
+├─ BSD-2-Clause: 1
+├─ UNLICENSED: 1
+├─ MIT*: 1
+├─ Custom: https://example.org/terms: 1
+└─ UNKNOWN: 1
 ```
 
-### F-009 mixed flags: complete verified collision output
+For the decorated variant (`--no-json --color`, with terminal support), `@team/a@1.0.0` becomes `ESC[2m@ESC[22mESC[32mteam/aESC[39m`, all other keys use name blue and version green in sorted scan order, `f` has bold/red UNLICENSED and `i` bold/red UNKNOWN; other license values are unchanged. `--color` combined with `FORCE_COLOR=0` makes chalk identity for all these non-scoped keys; the delete-after-assignment removes them, leaving only the changed scoped key `@team/a`. This follows source assignments, not a desired UX.
 
-Evidence: indexed `bin/license-checker` callback, `lib/args.js:setDefaults`, and `lib/index.js:flatten` (first candidate's `licenseText`), `init` (passes the same parsed options through `_args`). Use the canonical `/scan` fixture, `--start /scan --relativeLicensePath --customPath /scan/format.json --no-color`, no debug, filters, policy flags, or license copies. **Static derivation; not executed.** `--json --csv --markdown --summary` selects JSON but there are **two** changed data values relative to JSON alone, not one:
+#### F-003: multi-NOTICE variant of the realistic fixture
 
-| Record | JSON alone, decoded `licenseText` | With any truthy `csv`, decoded `licenseText` |
-|---|---|---|
-| `alpha@1.0.0` | `"Copyright (c) Alpha\n\nCopyright (c) Other\n\nLicense \"body\""` | `"Copyright (c) Alpha  Copyright (c) Other  License 'body'"` |
-| `kappa@1.0.0` | `"Apache License\n\nAutomatic detection."` | `"Apache License  Automatic detection."` |
-| `local@1.0.0` | `"Permission is hereby granted, free of charge, to any"` | identical (only terminal LF, trimmed after either transform) |
+In the existing `d` fixture package, keep `NOTICE` with `"notice\n"` and `LICENSE`; add these directory entries:
 
-`flatten` uses `content.trim()` if `_args && !_args.csv`, else `content.replace(/"/g,"'").replace(/\r?\n|\r/g," ").trim()`; it does not inspect the selected renderer or whether the format will print the field. The `kappa` README is an index-0 regular license candidate even though its inferred license was already found from readme metadata. `theta` has no such text because its index-0 candidate was a directory. No other record has license text. `copyright` reuses original `content`, not `moduleInfo.licenseText`, so alpha's `copyright` and `*` remain unchanged. No key order, inclusion, license, or other field changes on this fixed, color-disabled fixture. The entire JSON report for the collision (one LF after `}` as shown by file/report string semantics; stdout adds another):
-
-```json
-{
-  "alpha@1.0.0": {
-    "licenses": "MIT OR ISC",
-    "repository": "https://code.example/alpha",
-    "url": "https://author.example",
-    "email": "a@example.org",
-    "description": "n/a",
-    "audit": "checked",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/alpha",
-    "licenseFile": "node_modules/alpha/LICENSE",
-    "licenseText": "Copyright (c) Alpha  Copyright (c) Other  License 'body'",
-    "copyright": "Copyright (c) Alpha*",
-    "noticeFile": "node_modules/alpha/NOTICE.txt"
-  },
-  "app@1.0.0": {
-    "licenses": "MIT",
-    "description": "Root application",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan"
-  },
-  "beta@1.0.0": {
-    "licenses": [
-      "BSD-3-Clause",
-      "Public Domain",
-      "MIT"
-    ],
-    "url": "https://beta.example",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/beta"
-  },
-  "deep@1.0.0": {
-    "licenses": "BSD-3-Clause",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/alpha/node_modules/deep"
-  },
-  "devtool@1.0.0": {
-    "licenses": "ISC",
-    "description": "n/a",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/devtool"
-  },
-  "gamma@1.0.0": {
-    "licenses": "UNLICENSED",
-    "private": true,
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/gamma"
-  },
-  "kappa@1.0.0": {
-    "licenses": "Apache*",
-    "description": "Apache License",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/kappa",
-    "licenseFile": "node_modules/kappa/README.md",
-    "licenseText": "Apache License  Automatic detection."
-  },
-  "letter@1.0.0": {
-    "licenses": "Custom: MY-LICENSE.md",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/letter"
-  },
-  "local@1.0.0": {
-    "licenses": "MIT*",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/local",
-    "licenseFile": "node_modules/local/LICENSE",
-    "licenseText": "Permission is hereby granted, free of charge, to any"
-  },
-  "mono@1.0.0": {
-    "licenses": "UNKNOWN",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/mono"
-  },
-  "shared@1.0.0": {
-    "licenses": "ISC",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/shared"
-  },
-  "spare@1.0.0": {
-    "licenses": "Public Domain",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/spare"
-  },
-  "theta@1.0.0": {
-    "licenses": "ISC*",
-    "description": "n/a",
-    "audit": "unset",
-    "licenseModified": "no",
-    "path": "/scan/node_modules/theta"
-  }
-}
-```
-
-Equivalent dispositions cover every Boolean combination, in precedence order:
-
-| Truthy flags after nopt | Renderer and remaining output effects |
+| Entry in `node_modules/d/` | Type / exact input |
 |---|---|
-| `json`, `csv` (Markdown and summary immaterial) | Exact collision JSON above. |
-| `json`, not `csv` (Markdown and summary immaterial) | Same JSON bytes except restore both text values from the JSON-alone column as JSON strings (escape quote/LFs); no Markdown/summary effect. |
-| not `json`, `csv` (Markdown and summary immaterial) | CSV wins; two text values are transformed upstream but not among this fixture's custom columns. `csvComponentPrefix` only affects the selected CSV renderer: adds `"component",` to header and the quoted prefix plus comma to every row when truthy. |
-| neither `json` nor `csv`, `markdown` (summary immaterial) | Markdown wins with unflattened text internally; no changes to custom columns or strings in the Markdown-only example. |
-| none of JSON/CSV/Markdown, `summary` | Summary only, unflattened text internally, license groups/counts unchanged. |
-| all four report flags falsy | Tree only, unflattened text; prefix flag ignored. |
-
-Absent explicit `--no-color`, **any** of JSON/CSV/Markdown being true disables color in `setDefaults`; summary/tree alone do not. Mode combinations can then differ in sentinel styling/rekeying upstream (F-007/F-010), not in extra renderer transformations. `--out` and `--files` are sinks, not format flags; rendering still runs before delivery, and a renderer exception prevents copy or report writes.
-
-## Source-Dependency Contracts
-
-These are static derivations from indexed code. The exact upstream pin for the application is not the same as a locked dependency set: see version table. Data tables needed for replacements are called out by pathname where indexed; no generator/parity execution here.
-
-### Resolution and manifest producers
-
-**read-installed 4.0.3**, `node_modules/read-installed/read-installed.js`: accepts `(folder,opts,cb)` with `opts.dev` Boolean-coerced, numeric depth or Infinity, `Math.max(0,depth)` (NaN remains NaN), log default noop. `readInstalled_` starts npm dir list, package read and lstat→realpath; waits until all usable results. Read-error installed list becomes empty; root bad/missing package JSON is replaced with Boolean true → synthetic object `{dependencies:{},path:folder}` populated with the internal **object** sentinel `ANY = {}` for each installed name, not `"*"`. The child's original `reqver === ANY` uses its actual `version` as the required value. `_dependencies` copies the sentinel to an ordinary empty object. Stat/read error on a nonroot returns `cb(null, [])`; **`slide` flattens that empty array, so it never reaches the parent as a dependency object**. Root lstat error also takes `next(er)` → `cb(null,[])` but this root return does not pass through `slide`; public wrapper mutates the array with `dependencies:{}`, `peerDependencies:{}`, `root:true`, `extraneous:false` in that order. Flatten temporarily constructs then drops its missing-ID record and produces the app's no-packages error. Direct `cb(er)` is present but `next` swallows primary filesystem/manifest callback failures. Invalid programmatic input can throw before any callback.
-
-Each package object initially copies all normalized manifest keys in enumeration order, recursively (arrays copied by map). Then sets, in order (existing slots retained): `invalid:true` on installed folder/name mismatch, `realName` (installed name or manifest name), `dependencies` (existing truthy value or `{}`), `_dependencies` snapshot via recursive `copy` before replacing ranges, potentially `invalid:true` on valid semver constraint mismatch, `extraneous:true`, `path` (truthy manifest override otherwise scanned folder), `realPath` (realpath), `link` (symlink realpath or own undefined), `parent` if child/nonlink, `depth` (root 0). Cache by realpath before recursing, so shared symlinks reuse one object. `node_modules/readdir-scoped-modules/readdir.js` treats every `@`-leading entry as a scope (no file type gate), removes those entries themselves, maps its inner names other than `'.'`, `'..'` or empty to `scope + '/' + name`, concatenates non-scoped names, sorts strings. Error on any scope listing errors the combined listing; read-installed treats it as empty, not partial. Read-installed skips final strings starting `.` only, so an inner `@scope/.hidden` is not skipped by this check. Native `fs.readdirSync` for evidence filenames is not this scoped function.
-
-Installed packages overwrite dependency entries by `.realName` after enumeration. **Enumeration starts the asynchronous reads in sorted name order; `node_modules/slide/lib/async-map.js` appends results in callback completion order** with `(data[i - 1] || []).concat(arguments[i])`. New dependency keys may therefore be inserted nondeterministically; existing keys retain position. A later result writing the same key wins, but races must not be resolved by claiming sorted callback order. Empty child result arrays yield zero elements (no `"undefined"` key). Declare-but-unmet strings remain except optional strings deleted. `depth > opts.depth` is tested **inside** the installed-child mapper, after reading package and listing folders, clears dependencies and returns current object in place of each such child; on empty child list the mapper doesn't run. Root-level direct (0) includes physically present direct entries, not just manifest requirements. The mapper computes a candidate `rv` with dev fallback but calls `readInstalled_` with `obj.dependencies[pkg]`, **not** `rv`: physical validation doesn't check an otherwise dev-only range here.
-
-`resolveInheritance` first calls `findUnmet` for every dependency value; then recurses object values or debug-logs remaining ranges; then calls `findUnmet` on the node itself. Nonobject values do not recurse. Each `findUnmet` handles a node/value once per read, resolving textual dependencies by looking in current node, then parent chain through last reached link. `findDep` first checks an object-valued matching dependency then matching `realName` at each node, so a node can find itself. Mismatch on a syntactically valid loose semver range retains selected object, sets `invalid:true` and when found in `findUnmet` calls log with `"unmet dependency"` and `<obj.path> requires <dep>@'<range>' but will load\n<found.path>,\nwhich is version <found.version>`. The early physical required-version check only marks, with no such log. `findUnmet` assigns `peerDependencies = peerDependencies || {}`; for a root-like node (no `parent`, including links), check its own `.dependencies[d]`; otherwise check parent dependencies outward, stopping at a link. Falsy/missing peer → attach range under `.dependencies[d]`, overwriting an unresolved local range when the ancestor search fails. Truthy mismatched peer (no `validRange` guard) → assign `peerInvalid:true` on dependency object; assignment to a string does not persist in this non-strict library. Do not convert a peer found only in an ancestor into an extra local edge. After inheritance, wrapper sets `root:true`, then recursively unmarks `extraneous` for required closure using its snapshot plus root/link dev requirements if `opts.dev` and finally peer requirements (last writer); `unmarkExtraneous` mutates `_dependencies` with these additions. It recurs only to an object found by `findDep` whose `extraneous` is still truthy. `resolveInheritance` uses module-level `riSeen`; `findUnmet` has per-read tracking. These fields including undefined, parent backreferences, and readme/etc. are producer data; do not copy graph metadata wholesale into output.
-
-Fixture trace: root scans alpha, beta, devtool, gamma, kappa, letter, local, mono, shared, spare, theta plus missing textual `unmet`/`ghost`. Physical deep is found via alpha, while alpha and shared references are resolved by `findDep`. Root optional ghost is removed from mutable dependencies; `_dependencies` still names it. Deep's exact version meets `1.0.0`, self meets `*`, shared meets `1.0.0`; under production, devtool and spare stay extraneous; root `path` is `/scan`, all normal package paths absolute. Alpha's read edges include its parent-root link, self and shared; flat report does not include them as fields. Missing package minimal example: existing directory, no manifest or installed children → synthetic root (no id) → no report records and callback error. Risk: **high**; a directory-only walk cannot preserve need, depth, realpath, name mismatch and hoisting behavior.
-
-**read-package-json / normalize-package-data**: `node_modules/read-package-json/read-json.js`, `node_modules/normalize-package-data/lib/{normalize.js,fixer.js,extract_description.js}`. Reader accepts package filename and callback, optional strict/log (not used here). The detailed ordered producer contract follows the worked resolver example; errors propagate as above, not as direct CLI diagnostics.
-
-Fixture trace: root's explicit description remains; alpha repository stays object and ordinary nonhosted URL, gets `.git` stripped only by app; author string produces `{name:"A. Dev",email:"a@example.org",url:"https://author.example"}`, so native URL slot is reserved by `url.web` then overwritten. Kappa loads `README.md`, supplies `readmeFilename:"README.md"` and `"Apache License"` description before application sees it; other absent readmes become `"ERROR: No README data found!"`, not empty text (it classifies `null` if used as license). Optional ghost is merged into required map even before graph cleanup. Fixture names and versions clean unchanged. Risk: **high** for silent field transformations and error swallowing.
-
-#### F-005 exact edge-case graph fixture
-
-This supplementary fixture isolates graph edge cases without altering the canonical `/scan` output fixture. **Derived from code; not executed.** All paths are under `/graph`, whose own realpath is `/graph`; directory hierarchy implied by file paths; all files readable/regular unless noted, no other files, no `index.js` fallback for `broken`. Invoke resolver via `init` with `start:"/graph"`, no production/development, depth Infinity (log controlled separately). All shown JSON files end in LF. `node_modules/alias` is a directory symlink **to `/graph`**. The parent registers its realpath before enumerating children, so this is not a two-sibling realpath race.
-
-```text
-package.json
-{"name":"app","version":"1.0.0","license":"MIT","dependencies":{"alias":"1.0.0","broken":"1.0.0","client":"1.0.0","wire":"1.0.0","wrong":"^1.0.0"}}
-node_modules/broken/package.json
-{
-node_modules/client/package.json
-{"name":"client","version":"1.0.0","license":"ISC","dependencies":{"wrong":"^3.0.0"},"peerDependencies":{"absent":"^1.0.0"}}
-node_modules/wire/package.json
-{"name":"renamed","version":"1.0.0","license":"MIT"}
-node_modules/wrong/package.json
-{"name":"wrong","version":"2.0.0","license":"MIT"}
-```
-
-`readInstalled` callback `err=null`, `obj=A`. Complete graph below: `@A`, `@C`, `@W`, `@V` are **references**, not strings or deep copies; `undefined` explicitly denotes an own key of that value; keys not shown are absent. Output key order observable through enumeration is as written (existing `dependencies` keys seeded by declaration; only one successful unseeded key `app`, so completion order doesn't affect this fixture). `README` is literal `"ERROR: No README data found!"`, not a physical file.
-
-```text
-A = {
-  name:"app", version:"1.0.0", license:"MIT",
-  dependencies:{alias:"1.0.0",broken:"1.0.0",client:@C,wire:@W,wrong:@V,app:@A},
-  readme:README, _id:"app@1.0.0",
-  realName:"app",
-  _dependencies:{alias:"1.0.0",broken:"1.0.0",client:"1.0.0",wire:"1.0.0",wrong:"^1.0.0"},
-  extraneous:false, path:"/graph", realPath:"/graph", link:undefined, depth:0,
-  peerDependencies:{}, root:true
-}
-C = {
-  name:"client", version:"1.0.0", license:"ISC", dependencies:{wrong:@V,absent:"^1.0.0"},
-  peerDependencies:{absent:"^1.0.0"}, readme:README, _id:"client@1.0.0",
-  realName:"client", _dependencies:{wrong:"^3.0.0",absent:"^1.0.0"}, extraneous:false,
-  path:"/graph/node_modules/client", realPath:"/graph/node_modules/client", link:undefined, parent:@A, depth:1
-}
-W = {
-  name:"renamed", version:"1.0.0", license:"MIT", readme:README, _id:"renamed@1.0.0",
-  invalid:true, realName:"wire", dependencies:{}, _dependencies:{}, extraneous:false,
-  path:"/graph/node_modules/wire", realPath:"/graph/node_modules/wire", link:undefined, parent:@A, depth:1,
-  peerDependencies:{}
-}
-V = {
-  name:"wrong", version:"2.0.0", license:"MIT", readme:README, _id:"wrong@2.0.0",
-  realName:"wrong", dependencies:{}, _dependencies:{}, invalid:true, extraneous:false,
-  path:"/graph/node_modules/wrong", realPath:"/graph/node_modules/wrong", link:undefined, parent:@A, depth:1,
-  peerDependencies:{}
-}
-```
-
-- `alias` reads the root's manifest but returns `realpathSeen["/graph"]` **before** initial name/validity/path assignments. The cached object retains `depth:0`, `link:undefined`, no parent; parent insertion is key `app`, not `alias`. The original declared `alias` range remains unresolved. Recursion encounters `@A` but the application already holds `app@1.0.0`.
-- `broken/package.json` triggers the reader's error callback. For the nonroot case, resolver's `next(er)` calls `cb(null,[])`, consumed by `slide` as no entries. `broken` stays a dependency string; there is no node, no synthetic placeholder `dependencies.undefined`, and no resolver error passed to the application. An unlisted broken manifest would contribute no edge at all. The same outcome follows for a dangling child symlink (realpath error) or missing nonroot manifest without a valid embedded `index.js` package.
-- `wire` satisfies `1.0.0` semver but is installed under a name different from `name:"renamed"`; `invalid` is inserted **before** `realName`, dependency key remains `wire`, report ID is `renamed@1.0.0`. `wrong` matches installed name but doesn't satisfy root `^1.0.0` (`>=1.0.0 <2.0.0` under indexed loose semver); sets `invalid` **after** `_dependencies`; keeps actual version and edge. This physical mismatch alone does not call `opts.log`.
-- `client`'s required `wrong:"^3.0.0"` (`>=3.0.0 <4.0.0`) finds `@V` via its parent; this second mismatch logs, retains reference, sets `invalid:true` without moving its key. Peer `absent` is not present at parent, so is appended to local `dependencies` as a range; it never becomes a package object. Required closure adds that peer requirement to `_dependencies` but cannot unmark a nonexistent node. If the range is about a peer the parent does have, no local edge is added for that reason alone.
-- Expected sorted record IDs (default): `["app@1.0.0","client@1.0.0","renamed@1.0.0","wrong@2.0.0"]`. With `DEBUG=license-checker:log DEBUG_HIDE_DATE=1 DEBUG_COLORS=0` and no other debug namespace, pre-report stdout is exactly:
-
-```text
-license-checker:log scanning /graph
-license-checker:log unmet dependency /graph/node_modules/client requires wrong@'^3.0.0' but will load
-/graph/node_modules/wrong,
-which is version 2.0.0
-```
-
-One LF after the last line. No mismatch log for version check at initial physical read, name mismatch, missing peer, alias reuse or broken manifest. Plain `DEBUG` disabled → no such output.
-
-**New symlink (no cache hit), separate minimal input:** `/linkscan/package.json` is `{"name":"linkscan","version":"1.0.0","license":"MIT","dependencies":{"linked":"1.0.0"}}`; `/linkscan/node_modules/linked -> /external/linked`; `/external/linked/package.json` is `{"name":"linked","version":"1.0.0","license":"ISC"}`; no other files/dirs. Output root in same shape/order as `A` above with names/paths changed, `dependencies:{linked:@L}`, `_dependencies:{linked:"1.0.0"}`. `L` in order: `{name:"linked",version:"1.0.0",license:"ISC",readme:README,_id:"linked@1.0.0",realName:"linked",dependencies:{},_dependencies:{},extraneous:false,path:"/linkscan/node_modules/linked",realPath:"/external/linked",link:"/external/linked",depth:1,peerDependencies:{}}`; **no** `parent`. With aliases that independently reach an uncached realpath concurrently, the first usable read wins representation; do not assume sorted launch order fixes that winner.
-
-#### F-005 complete manifest normalization decision order
-
-**Indexed sources:** `node_modules/read-package-json/read-json.js`; `node_modules/json-parse-even-better-errors/index.js`; `node_modules/normalize-package-data/lib/{normalize.js,fixer.js,extract_description.js,typos.json}`; `node_modules/npm-normalize-package-bin/index.js`; `node_modules/hosted-git-info/{index.js,git-host.js,git-host-info.js}`; `node_modules/semver/semver.js`. Arbitrary custom projection can request any *string* property surviving normalization; truthy objects/arrays/numbers suppress a custom default without being copied by that projection, so type changes and deletions still affect output. Source retains non-normalized manifest keys verbatim except explicit extra/fixer mutations.
-
-**Read and fallback.** Read UTF-8. On ENOENT, stat containing path; when it exists but isn't directory, return an inherited copy of the input error with `code:"ENOTDIR"`; otherwise try sibling `index.js` (unless requested basename already `index.js`), and on missing/unparseable sibling return original manifest read error. Other read errors return unchanged. For normal contents, if truthy cache hit by raw text return `jsonClone(cache[text])`; cache is effectively inert for normal objects/arrays because `jsonClone` creates and populates an object/array in those branches but doesn't return it, and stores its result in `cache[text]`. (Primitive truthy values, if any survive extras, follow the scalar return.) Strip initial `\uFEFF`, then `safeJSON` also strips initial BOM on entry. `safeJSON` on objects/arrays adds symbol properties in order `Symbol.for('newline')`, `Symbol.for('indent')`, computed from formatting regexes in its `index.js`; these **do not survive** `read-installed.copy` (`for...in` for objects, `.map` for arrays). If parse throws, seek embedded package in same bytes by `.split(/^\/\*\*package(?:\s|$)/m)` and `.split(/\*\*\/$/m)`, then `.replace(/^\s*\*/mg,'')` and safe JSON parse of that interior. Missing/failed embedded block → `Error('Failed to parse json\n' + ex.message)` with own `code:'EJSONPARSE'`, then `.file=<filename>`. `safeJSON` wraps underlying V8 exceptions in `JSONParseError`: context defaults to 20, empty text appends `' while parsing empty string'`; legacy unexpected-token/position or unexpected-end messages add escaped excerpt/position, otherwise uses first 40 characters and position 0. Its nested `systemError` is not sent to the CLI by resolver. No native wording is pinned. There is **no** post-parse object guard: a valid JSON `null` manifest reaches the first extra and throws reading `data.bundledDependencies` outside `final`'s catch; unlike a syntax-error callback it does not produce a synthetic root/failure array.
-
-**In-place extras before normalization.** Launch in this order; callbacks run to completion before `final`, or first callback error short-circuits. Independent asynchronous writes have no guaranteed relative key order. All checks below refer to original property truthiness unless a strict comparison is shown.
-
-| Extra | Complete decision and mutations relevant to projected data |
-|---|---|
-| `bundleDependencies` | If legacy `bundledDependencies !== undefined`, fill `bundleDependencies` with it only when canonical is `undefined`, then delete legacy. Canonical exactly false → delete; exactly true → `Object.keys(data.dependencies || {})` **before dependency objectification**; defined nonarray otherwise → delete; array stays for later filtering. |
-| `gypfile` | Existing truthy `scripts.install` or `.preinstall` bypasses. Otherwise glob `*.gyp` in package dir; errors callback; strictly `gypfile === false` bypasses after glob. Match(es) → `scripts.install='node-gyp rebuild'`, `gypfile=true`; no match unchanged. |
-| `serverjs` | Existing truthy `scripts.start` bypasses. Glob `server.js`; errors callback; any match → `scripts.start='node server.js'`; else unchanged. |
-| `scriptpath` | When scripts truthy, visit its own keys; remove nonstring entries, otherwise strip one leading `/^(\.[/\\])?node_modules[/\\].bin[\\/]/` match by replacing it with `''` (the dot before `bin` is the regex wildcard as written). |
-| `authors` | Truthy existing contributors bypasses; read `AUTHORS` UTF-8, ignore read errors; split `/\r?\n/g`, replace `/^\s*#.*$/` with `''`, trim, remove empty entries; assign contributors array, normalized as people later. |
-| `readme` | Truthy existing readme bypasses. Glob `'{README,README.*}'` with `nocase:true,mark:true`; glob error callbacks; remove `/\/$/` directory names. First filename matching `/\.m?a?r?k?d?o?w?n?$/i` wins; otherwise use last case-sensitive `/README$/` candidate, or candidate index 0. Read selected UTF-8; on read error no mutation. Assign `readme` contents then `readmeFilename=path.basename(file)`; no candidates leaves absent. |
-| `mans` | If `man` truthy or no truthy `directories.man`, bypass; otherwise glob `**/*.[0-9]` under that directory, then map matched names to absolute resolved paths as `data.man`. Errors callback. |
-| `bins` | First normalize `bin`: falsy or unsupported value deleted; string requires truthy name and becomes `{[name]:value}`; array reduces by basename (duplicate basename last wins; non-string entries can trigger native `basename` TypeError); object goes directly to sanitizer. Sanitizer iterates own keys, converts `\` and `:` in bin key to `/`, takes basename and canonical root-relative key (`join('/',base).substr(1)`); skip empty keys or nonstring destinations. Destination `join('/',value).replace(/\\/g,'/').substr(1)`; skip empty. Last write per sanitized key wins; no valid values → delete `.bin`. If `.bin` is then absent/falsy and `directories.bin` truthy, glob `**` there; keep truthy non-dot-leading match, key basename, target `path.join(directories.bin || '.', match)`, then normalize again. No “must be regular file” test in the reducer. Later `checkBinReferences_` stat checks only warn (silent in this caller). |
-| `githead` | Truthy `gitHead` bypasses; read `.git/HEAD` UTF-8 (errors ignored). If no `/^ref: /`, trim as value. Else strip prefix, trim as ref, try `.git/<ref>`; truthy contents strip `/^ref: /` and trim. Missing/empty ref file tries `.git/packed-refs`, split `'\n'`, first `/^([0-9a-f]{40}) (.+)$/` whose captured ref trimmed is exact, use hex capture; no match/read failure leaves absent. Never fetch git/network. |
-
-**Ordered final fixers.** `strict=false` in this caller. A truthy `scripts.install === 'node-gyp rebuild'` with no truthy `.preinstall` sets `gypfile=true` before fixers. Validation warnings go to the `readJson` default noop (private also suppresses warnings). `normalizeData` throws are caught and returned to resolver; synchronous throws from an extra aren't caught by `final`.
-
-| Step | Exact conditions and output |
-|---|---|
-| 1 name | Falsy → `""` and return; truthy nonstring → `Error("name field must be a string.")`; otherwise `.trim()`. Reject with `Error("Invalid name: " + JSON.stringify(name))` if leading `.`, not valid scoped/unscoped encoding, or case-insensitive `node_modules`/`favicon.ico`. Scoped means leading `@`, exactly two nonempty slash-separated components, both already equal to `encodeURIComponent`; unscoped means no `/ @ whitespace + % :` as `/[\/@\s\+%:]/` and equal to `encodeURIComponent`. Builtin names warn only. |
-| 2 version | Falsy → `""`. `semver.valid(version,true)` false → `Error('Invalid version: "' + data.version + '"')`. Otherwise assign `semver.clean(version,true)`; e.g. `"v1.2.3+build"` → `"1.2.3"`. Indexed semver 5.7.3: `valid` uses loose parse and returns `.version` or null; `clean` parses `.trim().replace(/^[=v]+/,'')`, `.version` contains numbers/prerelease not build metadata. Loose parse guards nonstring/oversize/regex/constructor errors; `validRange` returns normalized range or `'*'`, catches → null; `satisfies` catches invalid range construction → false and otherwise uses `Range.test`. Use loose range semantics, not raw string comparison. |
-| 3 description | Truthy nonstring deletes; if readme truthy and description falsy, use `extractDescription`: if no data or exact `ERROR: No README data found!`, return undefined; else `.trim().split('\n')`, skip starting lines only while line is truthy and `line.trim().match(/^(#|$)/)`; beginning at next index, extend until blank trimmed subsequent line, join with one space and trim. Undefined description is deleted, remaining falsy only warns. |
-| 4 repository | Truthy `repositories` unconditionally sets `repository=repositories[0]`; do not delete legacy key. Falsy result warns/returns; wrap string as `{type:"git",url:<string>}`. Truthy `.url` → hosted parser; recognized shortcut uses `.https()` otherwise `.toString()`, unknown leaves value unchanged. `/github.com\/[^\/]+\/[^\/]+\.git\.git$/` warns only (truthy nonstring can throw at `.match`). See URL producer below. |
-| 5 modules | Truthy → delete. |
-| 6 scripts | Falsy → no change. Truthy nonobject → delete; otherwise delete nonstring values; `server` if no `start` and `tests` if no `test` are warnings only (no renaming). |
-| 7 files | Truthy nonarray → delete; truthy array → keep only truthy strings in input order. |
-| 8 bin | Falsy → unchanged; surviving string would wrap under unscoped package basename (`/^@[^/]+[/](.*)$/`) or full name, but extra normally already normalized or removed it. |
-| 9 man | Truthy string → singleton `[man]`, other types unchanged. |
-| 10 bugs | Falsy input and truthy repository URL: if recognized hosted URL and `.bugs()` truthy, assign `{url:hosted.bugs()}` (e.g. GitHub/GitLab issues). Truthy string matching `/^.+@.*\..+$/` → `{email:old}`; else if `url.parse(old).protocol` truthy → `{url:old}`; otherwise warn. Truthy nonstring: legacy own `web`/`name` each copy into `url` only if no truthy canonical `url`; build new `{}` then set `.url` only if string with protocol, `.email` only if string matches email regex; finally if neither `.email` nor `.url`, delete `.bugs`. Legacy keys not carried into the new object. |
-| 11 keywords | String → `.split(/,\s+/)` (don't split a bare comma without whitespace). Truthy nonarray → delete; otherwise truthy array filters to truthy strings. |
-| 12 readme | Falsy → assign literal `"ERROR: No README data found!"`; truthy retained. |
-| 13 homepage | Falsy and repository URL truthy: assign hosted `.docs()` iff truthy. If still falsy return; truthy nonstring → delete; string whose `url.parse(..).protocol` falsy gets prefix `"http://"`, otherwise unchanged. |
-| 14 license | Warn missing/falsy, nonstring, empty/whitespace-only or not validForNewPackages; **never** replace/delete the field. No legacy `licenses` rewrite. |
-| 15 dependencies | Exact subtable below. |
-| 16 people | On author if truthy and maintainers/contributors if arrays: first unparse, then parse. Unparse retains strings, otherwise `(name || "")` + optional `" <"+(email || mail)+">"` + optional `" ("+(url || web)+")"`. Parse string with `/^([^\(<]+)/`, `/<([^>]+)>/`, `/\(([^\)]+)\)/`; create object, ordered properties nonempty trimmed name, email capture, URL capture. Array elements are passed without a per-element truthiness gate; null hits unchecked `person.name` access; no schema sanitization. |
-| 17 typos, then `_id` | Own top-level typo keys only warn according to `typos.json` (e.g. `repo`, `autohr`, `dependancies`); **not** translated into canonical fields. After fixers assign `_id = data.name + "@" + data.version`, preserving an existing slot if supplied. |
-
-**Step 15: manifest dependency merging (complete ordered rules).**
-
-1. For truthy `dependencies`, `devDependencies`, `optionalDependencies` in that order, objectify: if string, trim and `.split(/[\n\r\s\t ,]+/)`; nonarray then stays as-is; for arrays keep string items only, split each `d.trim()` on `/(:?[@\s><=])/`, shift name `dn`, rejoin rest, trim, remove only leading `@` from value, assign `out[dn] = dv`. Duplicate keys overwrite with no order change. This literal tokenizer is **not** scoped npm package parsing: a string/array entry `"@scope/name@1"` becomes `{"":"scope/name@1"}`; ordinary object-form scoped names don't have this defect.
-2. If optional map truthy, take `d = data.dependencies || {}`, assign every own optional key `d[k]=o[k]`, then store `data.dependencies=d`. Optional value wins even when invalid; optional map itself remains.
-3. If truthy legacy bundled map and no truthy canonical bundle map, copy then delete legacy (normally already removed in extra). Truthy canonical nonarray → delete. Truthy array → filter to nonempty strings; on each accepted item create `dependencies={}` if falsy, and **only if dependency name is not an own key** set it to `"*"`. Retain duplicate bundle names in the array. This step precedes deletion of invalid nonstring ranges, so an invalid own key can prevent a bundle seed and then disappear.
-4. Visit `dependencies`, then `devDependencies` if property `in data`. Falsy or nonobject → delete whole field. For each own entry, delete nonstring range; then pass the remaining value to hosted-git-info; a recognized hosted URL replaces range with its `.toString()` (shortcut stays hosted shortcut here, not `.https()`); otherwise unchanged. This sanitation is **not** applied directly to `optionalDependencies` or `peerDependencies`. Installed graph then makes `_dependencies` snapshot, overwrites available physical entries, deletes unmet optional strings in mutable map, resolves textual inheritance/peer lookups, and mutates `_dependencies` with dev (when root or link and `opts.dev`) then peer ranges.
-
-**Hosted URL sub-producer.** `hosted-git-info` 2.8.9 accepts string only and caches by input + JSON options (no options supplied by normalizer). Unqualified owner/repo is treated as `github:` when `/^[^:@%/\s.-][^:@%/\s]*[/][^:@\s/%]+(?:#.*)?$/` matches; legacy `gist:<id>` is corrected for no-path form. `parseGitUrl` first checks scp-like `/^([^@]+)@([^:/]+):[/]?((?:[^/]+[/])?[^/]+?)(?:[.]git)?(#.*)?$/` and synthesizes git+ssh protocol, else uses legacy `url.parse`, with WHATWG `URL` auth re-encoding where available. `.fromUrl` requires exactly one host match from GitHub (`github.com`), Bitbucket (`bitbucket.org`), GitLab (`gitlab.com`), Gist (`gist.github.com`); shortcuts extract host, optional owner, project and trim final `.git`; otherwise match configured protocol, exact domain or `www.` alias, host-specific path from `git-host-info.js`; decode owner/project/fragment, ignore URIError from percent decoding. Preserve `auth` only on git/https/git+https/http/git+http; protocol mapping `git+ssh:/ssh:→sshurl`, `git+https:→https`, `git:→git`, otherwise protocol sans colon (unsupported representation falls back to `sshurl`). Host-specific path regexes, metadata and template strings are that file's data contract; default path allows `/user/project(.git or / optional)`, GitLab allows nested project path excluding archive and `/-/` paths, Gist requires lowercase alphanumeric id ≥32 chars. Template `_fill` URI-encodes values with component-wise encoding for path/project, leaves raw auth for `auth@` and raw fragment for `#committish`, defaults a required committish placeholder to `"master"` while optional path/hash fragments are omitted when none given. For repository `github:team/tool`, shortcut `.https()` → `git+https://github.com/team/tool.git`; `.bugs()` → `https://github.com/team/tool/issues`; `.docs()` → `https://github.com/team/tool#readme`; dependency-range normalization of that shortcut instead calls `.toString()` → `github:team/tool`. Only F-006 subsequently strips the GitHub prefix and terminal `.git` on repository output. Native URL parse error text is not part of this producer contract; normalize's `final` catches it.
-
-**Worked normalization collision (separate derived fixture).** `/normal/package.json` is the following object (UTF-8, LF), `/normal/README.md` is `"# Title\n\nFirst line.\nSecond line.\n\nOther paragraph.\n"` (actual LFs), no installed modules or other files. Resolve with `dev:true`, default depth:
-
-```json
-{"name":"tool","version":"v1.2.3+pkg","license":{"type":"MIT"},"repository":"https://ignored.example/old.git","repositories":["github:team/tool"],"author":{"name":" Dev ","mail":"dev@example.test","web":"https://author.example"},"dependencies":["combo@^1.0.0","carry@~1.0.0","drop@latest"],"devDependencies":"combo@^4.0.0 other@2.0.0","optionalDependencies":{"combo":"^2.0.0","opt":"1.0.0","drop":9},"bundleDependencies":["combo","bundle","drop",3,""],"bundledDependencies":["legacy"],"peerDependencies":{"combo":"^3.0.0","missing":"*"}}
-```
-
-- Bundle extra keeps canonical array and deletes legacy `"legacy"` list. After objectification required `{combo:"^1.0.0",carry:"~1.0.0",drop:"latest"}` becomes `{combo:"^2.0.0",carry:"~1.0.0",drop:9,opt:"1.0.0"}` after optional assignments; bundle step produces `["combo","bundle","drop"]` and appends only `bundle:"*"`. `drop` owns an invalid slot at bundle time, so no `"*"` seed; sanitize deletes `drop`. Final normalized required `{combo:"^2.0.0",carry:"~1.0.0",opt:"1.0.0",bundle:"*"}`; dev `{combo:"^4.0.0",other:"2.0.0"}`; optional and peer maps retain their original values. A `bundleDependencies:true` with exact object dependencies `{"a":"1","b":"2"}` instead becomes `["a","b"]` at extra stage; with array `["a@1","b@2"]` it becomes `["0","1"]`, later seeding `"0":"*","1":"*"` after objectification (integer-index keys enumerate before `a,b`).
-- Root's mutable deps after optional cleanup and peers: `{carry:"~1.0.0",bundle:"*",combo:"^3.0.0",missing:"*"}`; missing optional `combo` and `opt` were deleted, then peer insertion re-adds combo with peer range. Root snapshot after unmark is `{combo:"^3.0.0",carry:"~1.0.0",opt:"1.0.0",bundle:"*",other:"2.0.0",missing:"*"}`: dev overwrites combo with `^4.0.0`, peer overwrites with `^3.0.0`, and slot remains first. All deps textual, no flags `invalid`/`peerInvalid`; root `extraneous:false`.
-- Other normalized values: `version:"1.2.3"`, `_id:"tool@1.2.3"`, `license:{type:"MIT"}` unchanged, `readmeFilename:"README.md"`, `description:"First line. Second line."`; `repositories:["github:team/tool"]` unchanged, canonical `repository:{type:"git",url:"git+https://github.com/team/tool.git"}`, inferred `bugs:{url:"https://github.com/team/tool/issues"}`, `homepage:"https://github.com/team/tool#readme"`, `author:{name:"Dev",email:"dev@example.test",url:"https://author.example"}`. An arbitrary custom field `homepage` can expose synthesized string instead of default; truthy normalized `bugs` object prevents custom string default but isn't itself copied from graph by F-006 projection.
-
-#### F-005 diagnostics: stable application text vs runtime text
-
-- **Absent root** `/does-not-exist`: no manifest and lstat error -> `cb(null,[])` from raw reader; wrapper returns array with own `dependencies:{}`, `peerDependencies:{}`, `root:true`, `extraneous:false` (array length 0), no `path`. **Empty existing** `/empty` with no manifest/index/install: wrapper returns ordered object `{dependencies:{},path:"/empty",realName:undefined,_dependencies:{},extraneous:false,realPath:"/empty",link:undefined,depth:0,peerDependencies:{},root:true}`. Both flatten to no records and eventually callback `(Error('No packages found in this path..'), {})`; this Error's exact `.name` is `"Error"` and `.message` is `"No packages found in this path.."` (two periods).
-- For either root, `--json --no-color`, debug off, no filters/policy/custom output: stdout **`"{}\n\n"`**, exit **0**, stderr stable portion **`"Found error\nError: No packages found in this path..\n"`** after removing runtime-owned stack lines per workspace rule. The first line is an explicit app write; `console.error(err)` supplies the `Error: <message>` heading and its runtime trace, not another app-authored diagnostic. No complete byte string including stack can be pinned, and no omit/deduplicate of the class/message is intended. `DEBUG=license-checker:*` can add scan/error logs, so not part of this controlled example.
-- **Invalid path type** is an API case, not an ordinary `--start` token (parser produces String). `checker.init({start:42}, callback)` with debug off and no custom path calls the resolver which immediately evaluates `path.resolve(folder,"node_modules")`; this throws native **TypeError** for numeric first segment before readdir/manifest/lstat or an app callback. The resolver does not catch it, no application writes/records, no `Found error` or no-packages message; in a plain Node subprocess with no handler, stdout empty and uncaught status **1**. On a modern Node runtime the representative diagnostic line is `TypeError [ERR_INVALID_ARG_TYPE]: The "paths[0]" argument must be of type string. Received type number (42)` (runtime-family assumption, not executed or claimed universal); native implementation/patch is not indexed, manifest has no engine pin and CI names Node 6 and 8 majors only. Source-determined diagnostic semantics are invalid **first path segment**, expected string, received number **42**, and native TypeError outside callback; do not turn it into a scan-empty error. With debug enabled, init's scan log occurs before failure and follows the separate debug contract.
-
-### SPDX transformations
-
-#### F-004 gate: indexed SPDX tables verified accessible
-
-CodeGraphContext returned the **complete** `File.source` for each indexed table below. Each result was decoded as one JSON array; counts, exact-case uniqueness, ordering endpoints, and cross-table overlaps were checked on the returned data. No source or dependency code was installed or run.
-
-| Exact indexed path | Installed version evidence | Complete table result |
-|---|---|---|
-| `/workspace/node_modules/spdx-license-ids/index.json` | `/workspace/node_modules/spdx-license-ids/package.json` → `3.0.24` | 11,576 indexed characters; **708** distinct identifier strings; first `0BSD`, last `zlib-acknowledgement`. Includes `MIT`, `ISC`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `GPL-2.0-only`. |
-| `/workspace/node_modules/spdx-license-ids/deprecated.json` | Same installed package, `3.0.24` | 512 indexed characters; **26** distinct deprecated identifier strings; first `AGPL-1.0`, last `wxWindows`. Includes `GPL-2.0` and `LGPL-2.0` used by the source tests. |
-| `/workspace/node_modules/spdx-exceptions/index.json` | `/workspace/node_modules/spdx-exceptions/package.json` → `2.5.0` | 1,731 indexed characters; **66** distinct exception strings; first `389-exception`, last `x11vnc-openssl-exception`. Includes `Bison-exception-2.2` used by the source tests. |
-
-`/workspace/node_modules/spdx-expression-parse/package.json` gives installed parser **3.0.1** and declares `spdx-license-ids: "^3.0.0"` and `spdx-exceptions: "^2.1.0"`. These are dependency ranges, not historical lock pins. `/workspace/node_modules/spdx-expression-parse/scan.js` concatenates the current identifier array followed by the deprecated array (**734** distinct strings, no overlap); it reads the exception array separately (no overlap with identifiers in this snapshot). The scanner tests identifier membership first, then exception membership, both case-sensitive. Parser grammar restricts exceptions to the `WITH` position; do not merge exception names into valid standalone license IDs or discard deprecated names. `BSD`, `mit`, `Apache*`, `UNKNOWN` and `UNLICENSED` are not license identifiers in these tables; the application may still classify such strings via its own rules. These checks are a retrieval gate, not a substitute for the full arrays.
-
-Reproduce the evidence with one query per file: `MATCH (f:File) WHERE f.path ENDS WITH 'node_modules/spdx-license-ids/index.json' RETURN f.path, size(f.source), f.source` (substitute `spdx-license-ids/deprecated.json` or `spdx-exceptions/index.json` for the other arrays). Use the indexed tables at these versions rather than a live SPDX registry or a hand-picked subset. **F-004 remains ready; no table-access blocker.**
-
-**spdx-expression-parse 3.0.1** (`node_modules/spdx-expression-parse/{index.js,scan.js,parse.js}`): validates against `node_modules/spdx-license-ids/index.json`, then `node_modules/spdx-license-ids/deprecated.json`, and `node_modules/spdx-exceptions/index.json`. Scans ASCII spaces, ordered operators `WITH AND OR ( ) : +`, document ref, license ref, then known identifier/exception. `read` of literal requires an exact match at cursor; `read` of regex uses `source.slice(index).match(value)`, then advances by match length, not offset plus length. Preserve the unanchored `[ ]*` and `[A-Za-z0-9-.]+` regex semantics and exact case. `+` preceded by space throws `Error('Space before \`+\`')`; malformed ref ID throws `Error('Expected idstring at offset ' + index)`; unrecognized input throws `Error('Unexpected \`' + source[index] + '\` at offset ' + index)`. Parser gives atoms `{license}`, optional `plus:true`, then optional `exception`; refs produce concatenated `license` field. WITH applies to licenses, AND tighter than OR, both right-associative; binary shape `{left,conjunction:'and'|'or',right}` in that order, parentheses return inner node. Errors: `Expected exception after \`WITH\``, `Expected \`:\` after \`DocumentRef-...\``, `Expected \`)\``, `Expected expression`, `Syntax error` in their corresponding direct throws. On empty source, atom directly reaches `parseLicenseRef` `t.type` with `t=null` → TypeError, not the final `Syntax error`; similarly dangling binary op may fail reading `type` before explicit `Expected expression`. Missing text/tab case depends on index and token availability. In `lib/license.js` all parser errors are swallowed. Fixture `MIT OR ISC` → `{left:{license:"MIT"},conjunction:"or",right:{license:"ISC"}}` → original string unchanged; canonical MIT, BSD-3-Clause, ISC, Apache-2.0 → atomic and unchanged. `Public Domain`, `See license in …`, `https://…`, MIT/ISC/Apache prose and invalid declarations fail tokenization then follow app rules; array elements do not enter parser during collection. Re-derivation **standardized and deep**; preserve pinned data and parser quirks.
-
-**spdx-correct 3.2.0** (`node_modules/spdx-correct/index.js`): input trimmed nonempty string, otherwise throws `Error('Invalid argument. Expected non-empty string.')`. Order: parse-valid as-is → parse after terminal `+` removal → first of ordered standalone transforms that gives a different, valid trimmed value → first transposition whose result parses or is transformable → first substring fallback → transpositions applied to substring fallback → `null`. Transpositions and last-resort tables sorted decreasing pattern length, then localeCompare upper-case; last resorts include generated sole-version IDs from current registry (except APL), not a portable fixed short alias table. Unless `upgrade:false`, exact GPL/LGPL/AGPL version strings can be upgraded: `GPL-1.0,LGPL-1.0,AGPL-1.0,GPL-2.0,LGPL-2.0,AGPL-2.0,LGPL-2.1` append `-only`; `GPL-1.0+,GPL-2.0+,GPL-3.0+,LGPL-2.0+,LGPL-2.1+,LGPL-3.0+,AGPL-1.0+,AGPL-3.0+` replace last `+` with `-or-later`; bare `GPL-3.0,LGPL-3.0,AGPL-3.0` append `-or-later`. Others unchanged. `mit` → case transform → `MIT`, hence **not** strict-valid as an exclusion term but can correct a package license; `Apache License, Version 2.0` corrects to `Apache-2.0` yet is compared as raw invalid term first. `Public Domain` → null; fixtures' compound BSD exclusion and `MIT` parse/pass unchanged. `Apache*` is trimmed by app to `Apache`, then corrected to `Apache-2.0`; custom file text `Custom: MY-LICENSE.md` does not correct; `UNLICENSED` qualifies for `UNLI` last resort → `Unlicense`, not `UNLICENSED`. Skip literal `UNKNOWN` before this call. Re-derivation **high**.
-
-**spdx-satisfies 4.0.1**, `node_modules/spdx-satisfies/index.js`, `node_modules/spdx-compare/index.js`, `node_modules/spdx-ranges/index.json`: two independently parsed expressions, no try/catch; exception must match exactly. Leaves both plain → equality; one `plus` → same ID or compare ≥ in shared tiered range; both plus → same ID or same range. Binary recursion: AND/AND permits aligned or crossed matches; AND with other expression requires both children satisfied; OR requires either; recurse on first operand conjunction before considering second (swap when only second is compound). Important indexed quirk: `endsWith` compares `indexOf(substring) === string.length - 1`, not general suffix; `-only` branch moreover replaces `'-or-later'` not `'-only'`. Preserve code, not aspirational normalization. `'(  )'` fed as second arg parses `(` then `)`; inner atom sees operator and yields no node, closes `)`, attempts alternatives with `t=null`, so `parseLicenseRef` reading `.type` throws TypeError (`Cannot read properties of null (reading 'type')` on modern Node). Thus a nonempty invalid-only exclusion list can crash when a nonmatching package has a correctable license; single-root non-SPDX exclusion tests do not expose this. Fixture `MIT OR ISC` vs `( MIT OR (0BSD OR BSD-2-Clause OR BSD-3-Clause OR BSD-4-Clause) )` succeeds at left MIT; beta matches BSD and MIT even though Public Domain does not correct; deep hits BSD leaf; local hits MIT; shared/devtool/theta ISC, kappa Apache-2.0, gamma Unlicense all fail expression; mono directly kept. Re-derivation **high**; not general truth-table implication.
-
-### CLI dependencies
-
-### Complete nopt argument contract (F-002)
-
-**Evidence:** `lib/args.js`, `node_modules/nopt/lib/nopt.js` (`nopt`, `parse`, `resolveShort`, `clean`, `validate`, `validateString`, `validateBoolean`, `validatePath`), `node_modules/abbrev/abbrev.js`, `node_modules/osenv/osenv.js`, `node_modules/os-homedir/index.js`. Indexed versions nopt **4.0.3**, abbrev **1.1.1**; application option names/types are listed in Inputs and Outputs. The algorithm below covers the fixed descriptor set supplied by this application. nopt's independent CLI and generic Number/Date/URL/Stream/union/Array descriptor APIs are not used; the internal default union for unknown options and arrays from repeats **are** used.
-
-**Token pass, in order.** Work on `args = (args || process.argv).slice(2)` (empty array is truthy); preserve a separate copy as `original`. Start `data={}`, `remain=[]`. Use ordinary JS objects and original assignment/coercion, including direct property lookup before own-key checks; do not lower-case names or automatically reject unknown keys.
-
-1. If current token matches `/^-{2,}$/`, append all subsequent tokens to `remain`, replace the current `cooked` token with `"--"`, stop. Else if length ≤1 or does not begin `-`, append the token unchanged to `remain` and continue. Positionals before the terminator do **not** end parsing.
-2. For an option, split at the **first** `=` (if present): splice option and the entire suffix separately into the cooked vector, including a zero-length suffix. Remember `hadEq` for this pass only. This does not quote or protect the suffix against the normal lookahead rules.
-3. Shorthand resolution strips all leading dashes in its local copy. Exact known option wins over shorthand; then exact shorthand (`v → ["--version"]`, `h → ["--help"]`); then any string entirely made of registered one-character shorthands expands each letter in order; then a known option abbreviation wins over a shorthand abbreviation; then abbreviated shorthand/final lookup. `___singles` cached on the shared shorthand object is an internal side effect of the third check. The concatenation branch does **not** count dashes despite its comment: `--hv` expands like `-hv`. Splice the result into `cooked` and reprocess from the same index if its first token differs; e.g., expansion discards the original pass's `hadEq`. No shorthand pass is repeated after stripping `no-`.
-4. Strip all leading dashes from the working name (not `cooked`), initialize `no=null`, toggle for each leading case-insensitive `no-` while removing those 3 characters; next resolve a case-sensitive abbreviation of the remainder. `abbrev` sorts strings lexically, compares immediate previous/next, registers all prefixes starting at the first differing position (and always registers the full name). A prefix shared by different options is not a usage error and can become an **unknown key**. Shortest accepted spelling per known key in descriptor order: `production:pr`, `development:de`, `json:j`, `csv:csv`, `csvComponentPrefix:csvC`, `markdown:m`, `out:ou`, `unknown:u`, `onlyunknown:onlyu`, `version:v`, `color:co`, `start:st`, `help:h`, `relativeLicensePath:r`, `exclude:exclude`, `customPath:customP`, `customFormat:customF`, `files:fi`, `summary:su`, `failOn:fa`, `onlyAllow:onlyA`, `direct:di`, `packages:pa`, `excludePackages:excludePa`, `excludePrivatePackages:excludePr`. Full exact names always work; all intervening longer prefixes work. The `v` and `h` spellings ordinarily expand through shorthand first (`--no-v` instead resolves the `v` option abbreviation to `version` at this step). `p`, `cs`, `custom`, `only`, `excludeP` and uppercase `JSON` are not known names after resolution.
-5. On each encounter of an **unknown own key already present in `data`**, wrap its existing scalar in an array once; enable append for this and every later occurrence. No known descriptors in this CLI are arrays: known options overwrite as encountered, **including** invalid values that will be removed later; never fall back to an earlier valid value. Append is based on the resolved name, including negation and case-sensitive identity.
-6. Select Boolean branch if there was any `no-` (even count also selects this branch), the descriptor is Boolean, or `typeof argType === 'undefined' && !hadEq`. The generic nopt null/Boolean/array-type alternatives do not occur under these descriptors. Initial value `!no`; consume lookahead only if raw token is exactly `"true"` or `"false"`, convert via JSON.parse, invert that explicit value iff `no` is true. Unconsumed lookahead is next iteration. Example: `--json=0` sets `json:true` and leaves `"0"` as a positional; validator's numeric string rule does not make this syntax false. `--no-no-start value` sets raw Boolean `true` for the String descriptor, cooks `start:"true"` during validation, and leaves `"value"` positional.
-7. Otherwise read next token. For String descriptor: missing lookahead sets `""`; `/^-{1,2}[^-]+/` sets `""` and backs up one index so the option-like token is revisited, even if it originally came after `=`. Next, in every non-Boolean branch, if lookahead is truthy and matches `/^-{2,}$/`, set it to `undefined` and back up to revisit as a terminator. Assign `true` if lookahead is `undefined`, otherwise assign lookahead (including `""`), then advance past the consumed position (the earlier backup cancels that advance). Paths, `customFormat`, and unknown `=` options have **no** String-specific option-like lookahead guard.
-
-**Cleanup and wrapper.** Visit `Object.keys(data)` in JS order; skip key `argv` (nopt replaces it with metadata afterward). Treat scalars as temporary one-element arrays; remember original array shape. Effective type list for unknowns is `[false,true,null,String,Array]`. Trim every string. Parse exact `"null"` if descriptor allows null, `"true"` if descriptor allows `true` or Boolean, and `"false"` if descriptor allows `false` or Boolean, in that order. With these types `"null"` is a string for Boolean validation (where it becomes false), String and Path; only unknown `"null"` becomes actual null. No numeric/date coercion of unknowns, despite source comment. Unknowns now pass unchanged; knowns validate:
-
-| Known descriptor | Cleanup rule and results |
-|---|---|
-| String | `String(val)`; exact textual `"true"`, `"false"`, `"null"` remain strings, as do `""` and Boolean-origin values converted to those literals. |
-| Boolean | Boolean wrapper → `.valueOf()`; string → if `!isNaN(val)` then `!!(+val)`, else exact `"null"` or `"false"` → false, else true; non-string → `!!val`. Raw CLI Boolean branch normally supplies a Boolean directly. |
-| Path | Actual `true` rejects; actual `null` accepts unchanged (not producible with this descriptor from string argv); otherwise `String(val)` and `path.resolve(home,val.substr(2))` only if a truthy home and `/^~\//` matches on Unix, else `path.resolve(val)`. `osenv.home` memoizes `os-homedir`, which uses native `os.homedir` if available; fallback on Darwin is `HOME`, else `/Users/` plus first truthy `LOGNAME`, `USER`, `LNAME`, `USERNAME`, else null; Linux fallback is `HOME`, else `/root` if uid 0, else `/home/` plus same user lookup or null. `""` → cwd; negated `false` → path `false` under cwd; `~` alone is not expanded. |
-| Empty object (`customFormat`) | No type definition matches `{}` and argv cannot supply that same object by strict identity. Every CLI value rejected, even a JSON-looking string, a bare flag, or negated form; an apparent next option can still be consumed during the token pass. |
-
-Reject removes that value; if no survivors and the descriptor doesn't allow Array, delete the key. If originally an array retain array shape, else take first. nopt attaches enumerable `argv` with fields in order `{remain,cooked,original}`; nonenumerable `argv.toString()` is `this.original.map(JSON.stringify).join(" ")` (individual token quoting, not shell escaping). `cooked` reflects only the splices/terminator replacement, not name canonicalization, trimming, type coercion, or positionals removed. `lib/args.js:clean` deletes `argv`; `parse` applies defaults in order color capability when undefined → color false if JSON/Markdown/CSV truthy → `start || process.cwd()` → `!!relativeLicensePath` → truthy direct becomes `0`, otherwise `Infinity`. `defaults(undefined)` cleans current process argv first; supplied objects are mutated directly. `has(a)` always parses process argv (not a caller vector), finds exact cooked `--<a>` or `--no-<a>` anywhere, even after a terminator or as a consumed value, independent of validation and Boolean value. Thus `has('json')` cannot infer truth of parsed `json`, and `--j` leaves `has('json')` false unless some exact cooked token also occurs.
-
-**Worked raw traces (derived, not executed).** In every row input is the tail after the two ignored slots. `original` is the input tail exactly; `cooked` is unchanged except where expressly shown. `data` omits `argv` to fit the table; `remain` defaults to `[]` unless shown. Assume Unix cwd `/scan`, home `/home/analyst` for path rows. Invalid fields are absent, not null.
-
-| Input tail | `data`; metadata effects |
-|---|---|
-| `[]` | `{}`; all three metadata arrays empty, `argv.toString()` returns `""`. |
-| `["-hv=false","pos","---","--json"]` | `{help:true,version:false}`; cooked `["--help","--version","false","pos","--","--json"]`; remain `["pos","--json"]`. `argv.toString()` returns the text `"-hv=false" "pos" "---" "--json"` (quotes included). |
-| `["--hv","--no-h","--no-v","--No-no-JSON","--j"]` | `{help:false,version:false,JSON:true,json:true}`; cooked first entry becomes two entries `"--help","--version"` only. `--no-h` and `--no-v` resolve via known-option abbreviations after negation, so there are no `h`/`v` keys. |
-| `["--p","--pr","--pa=a","--cs","--csv","--csvC=x","--excludeP","--excludePr"]` | `{p:true,production:true,packages:"a",cs:true,csv:true,csvComponentPrefix:"x",excludeP:true,excludePrivatePackages:true}`; equals tokens split; prefixed spellings stay in cooked. |
-| `["--x","--x= false ","--x=null","--no-x","--x=007","--x=","--x=hello=world"]` | `{x:[true,false,null,false,"007","","hello=world"]}`; every equals token splits, including leading/trailing whitespace in cooked values; no positions left. |
-| `["--json","--no-json","--json=0","--unknown"," false "]` | `{json:true,unknown:true}`; cooked `["--json","--no-json","--json","0","--unknown"," false "]`; remain `["0"," false "]`. |
-| `["--start","--json","--packages=-x","--no-exclude","--start","---","--csv"]` | `{start:"true",json:true,packages:"",x:true,exclude:"false"}`; cooked `["--start","--json","--packages","-x","--no-exclude","--start","--","--csv"]`; remain `["--csv"]`. The first `start` got `""`; the last, before terminator, gets Boolean true then String `"true"`. A lone terminal `["--start"]` gives `{start:""}` before defaults. |
-| `["--out=","--files","~/licenses","--customPath","null"]` | `{out:"/scan",files:"/home/analyst/licenses",customPath:"/scan/null"}`; cooked has separate `["--out",""]`. |
-| `["--out","--json","--no-files","--customPath","--","tail"]` | `{out:"/scan/--json",files:"/scan/false"}`; `customPath` receives actual true then is deleted; remain `["tail"]`. `--json` is consumed as a filename, not parsed as Boolean, but `has('json')` would still see it in cooked. |
-| `["--out","report","--out"]` | `{}`; last `out` lacked a value, replacing and then dropping the earlier valid path. |
-| `["--customFormat","--json","--customFormat={}","--csv"]` | `{csv:true}`; first customFormat consumes `"--json"` and second consumes `"{}"`; key finally dropped. Cooked contains both consumed values. |
-| `["--x=--","after"]` | `{x:true}`; cooked `["--x","--","after"]`; remain `["after"]`. The lookahead terminator is reconsidered as its own token. |
-| `["--start","/scan","--json","--relativeLicensePath","--customPath","/scan/format.json"]` | Realistic fixture: raw known fields `start:"/scan",json:true,relativeLicensePath:true,customPath:"/scan/format.json"`; parse drops metadata, adds `color:false`, `direct:Infinity`. |
-
-**Diagnostics.** Missing path values, invalid `customFormat`, ambiguous abbreviations and normal unknowns do not cause nopt usage/errors or exit. At dependency load, any truthy `DEBUG_NOPT` or `NOPT_DEBUG` (including `"0"`/`"false"`) switches the debug function from noop to `console.error.apply(console,arguments)`; there is no special diagnostic prefix. Application does not install `nopt.invalidHandler`. Whole-call format strings and values follow these exact sequences (semicolon separates calls; console supplies its usual formatting and one LF per call):
-
-- Entry `debug(types, shorthands, args, slice)` before slicing. Token pass: `debug("parse",args,data,remain)` once, `debug("arg",arg)` each iteration; when building shorthand cache `debug('shorthand singles',singles)` once; for option `debug("arg=%j shRes=%j",arg,shRes)`, then `debug(arg,shRes)` if shorthand expansion was returned.
-- For each key except `argv`: `debug("val=%j",val)` (temporary array); `debug("types=",type)`; for each string before trim `debug("string %j",val)`; on exact literal conversion `debug("jsonable %j",val)`; known validation `debug("prevalidated val",d,val,types[k])`; validation tries each typeDef in order `String,Boolean,url,Number,path,Stream,Date`, logging `debug("test type %j %j %j",k,val,types[i])` until successful or exhausted (exact-value validation shortcut logs `debug("Explicitly allowed %j",val)` instead). After these attempts, `debug("OK? %j (%j %j %j)",ok,k,val,types[i])` (loop index at exit, possibly undefined, value may be undefined after rejected validator). On success `debug("validated val",d,val,types[k])` logs original cleanup value and validator-result dictionary, in that parameter order; on failure default `debug("invalid: "+k+"="+val,types[k])`. Final branch logs `debug('VAL HAS NO LENGTH, DELETE IT',val,k,type.indexOf(Array))` on deletion or `debug(isArray,data[k],val)` on array replacement, then always `debug("k=%s val=%j",k,data[k])`.
-- Example observable diagnostic messages with debug enabled: `--customFormat=bad` emits `invalid: customFormat=bad {}` followed by the deletion trace and final `k=customFormat val=undefined` on current Node console conventions. With debug disabled, those lines do not exist. Diagnostic class/message from non-string programmatically supplied argv tokens is outside normal process argv (e.g. numeric token hits `arg.match` and throws TypeError); no parser code catches such exceptions. Console object presentation can vary with Node; exact format strings/values and stream above are from code, not a byte claim about an unpinned Node version.
-
-Risk **moderate/high** if replaced with a strict Go flag parser; most permissive divergences affect which tokens are swallowed, rather than only how values are cast.
-
-**Chalk 2.4.2 + supports-color 5.5.0** (`node_modules/chalk/index.js`, `node_modules/supports-color/index.js`, `node_modules/ansi-styles/index.js`): stdout detection sets Chalk's default level/enabled once; color option controls calls but not library level. CLI no-color/no-colors/color=false disables; color/colors/color=true/color=always forces; `FORCE_COLOR` presence overrides using empty or parsed nonzero (NaN counts nonzero); explicit 16m/full/truecolor and 256 levels precede stream gate. Then CI (known CI → 1, else forced minimum), TeamCity regex, truecolor `COLORTERM`, terminal program/version, `TERM` suffix `-256(color)?`, recognized terminal regex, COLORTERM presence, minimum. Disabled or empty string returns cast string unchanged; nested styles wrap inner-first, reopen embedded closing sequences, and reset/reopen across LF/CRLF. Enabled `chalk.bold.red('UNKNOWN')` → `\x1b[1m\x1b[31mUNKNOWN\x1b[39m\x1b[22m`; alpha key gets `\x1b[34malpha\x1b[39m\x1b[2m@\x1b[22m\x1b[32m1.0.0\x1b[39m`. In fixture JSON forces no calls; controls/ANSI only matter on changed mode. Risk **moderate**.
-
-### F-009 treeify 1.1.0: exact traversal, special keys and cycles
-
-Evidence: indexed `/workspace/node_modules/treeify/treeify.js` (`makePrefix`, `filterKeys`, `growBranch`, `asTree`) and its `package.json` **1.1.0**; indexed `/workspace/lib/index.js` (`asTree`, `asSummary`, `print`). Both source call paths pass `showValues=true` and **do not** pass `hideFunctions`. The library's unrelated `asLines` API is not the application path.
-
-1. `asTree` initializes `tree=''`; calls `growBranch('.',input,false,[],true,undefined, callback)`, whose callback appends `line + '\n'`. `growBranch` stores `[root,last]` in a copied path-state array. No line for the synthetic root (incoming path length 0), **even if scalar**.
-2. For each non-root branch, loop incoming states; for every `idx>0` add `(ancestorWasLast ? ' ' : '│') + '  '`, so the synthetic root contributes no indent. Independently compare every ancestor's value/reference `=== root` and mark circular if found. Use `'└'` for last sibling, otherwise `'├'`; append key-dependent suffix `key ? '─ ' : '──┐'`, then the key itself. With `showValues`, append `': ' + root` if `typeof root !== 'object' || root instanceof Date`; ordinary objects and null have no value suffix, undefined does. A Date uses ordinary JS concatenation (can depend on timezone and own coercion); it can also have enumerable child fields, because the descent predicate still sees an object. Append `' (circular ref.)'` after any value suffix when circular. Never escape strings; embedded LF/CRLF stays literal and is not re-indented.
-3. If not circular and `typeof root === 'object'`, collect keys with **`for (var branch in obj)` then `obj.hasOwnProperty(branch)`**; if it returns falsy skip; no `Object.prototype.hasOwnProperty.call`, `Object.keys`, or intrinsic override. Normal built-in predicate excludes inherited enumerable properties. Enumeration happens before descending into any sibling values; optional `hideFunctions` is falsy here so function-valued keys are printed as scalars via stringification, with no descendants even if the functions have own properties. Iterate collected keys in that exact `for...in` order (for ordinary objects on modern Node, ascending array-index keys first then insertion order; symbol and nonenumerable keys not visited); end marker is based on the **filtered** keys. Arrays use only enumerated own indexes/properties, skipping holes and built-in nonenumerable `length`. For `null`, Node's `for...in` supplies no keys; no `hasOwnProperty` call occurs. Circular identity is **path-local**, not a visited-global set; siblings sharing an object still each traverse it. Recursion has no depth cap or exception handler.
-
-**Worked outputs (derived, not executed).** The quoted strings preserve exact `\n`, indentation and end of report; stdout via CLI/`print` adds one more LF only after success.
-
-| Input to `asTree` | Exact return or failure |
-|---|---|
-| `{foo:{licenses:"MIT"}}` / `[{}]` | `"└─ foo\n   └─ licenses: MIT\n"` / `"└─ 0\n"` |
-| `{}`, `null`, `undefined`, or top-level `"MIT"` | `""` (nothing emits the synthetic root) |
-| Object `x` whose prototype is `{inherited:"not printed"}`; create enumerable own properties `"" -> null`, `"constructor" -> "own"`, `"toString" -> "own too"`, `"__proto__" -> "data"` in that order (define `__proto__` as own data property, not prototype setter) | `"├──┐\n├─ constructor: own\n├─ toString: own too\n└─ __proto__: data\n"`; no inherited key and no normalization of those own names. |
-| `{a:b}` where `b` is array with a hole at 0, explicit `undefined` at 1, `null` at 2 and enumerable `extra:false` | `"└─ a\n   ├─ 1: undefined\n   ├─ 2\n   └─ extra: false\n"` |
-| `{when:d}` where `d=new Date(NaN)` and enumerable `d.note="child"` | `"└─ when: Invalid Date\n   └─ note: child\n"`; invalid Date avoids timezone-dependent expected fixture bytes. |
-| `{a:o}` where `o=Object.create(null)` with zero enumerable keys | `"└─ a\n"`; no predicate is called. With own enumerable `x:1`, **throws** `TypeError` at `obj.hasOwnProperty(branch)` (modern message `obj.hasOwnProperty is not a function`); no return or partially printed report. |
-| `{a:{hasOwnProperty:"shadow", x:1}}` | Same TypeError reaching that nested branch; owning a non-callable `hasOwnProperty` shadows the built-in. In contrast an object with a callable shadow returning false for every key produces no children: no bypass or validation of a callable shadow. A prototype inheriting a non-callable shadow can also fail when any key is enumerated. |
-| `r={}; r.self=r` | `"└─ self (circular ref.)\n"` (comparison includes synthetic root's object, not just displayed ancestors). |
-| `r={left:{},right:{}}`; add `r.left.parent=r`, then `r.left.self=r.left`; add shared object `s={x:1}` via `r.left.shared=s`, `r.right.shared=s` | `"├─ left\n│  ├─ parent (circular ref.)\n│  ├─ self (circular ref.)\n│  └─ shared\n│     └─ x: 1\n└─ right\n   └─ shared\n      └─ x: 1\n"` |
-
-Realistic fixture follows these same steps: first branches start `├─ alpha@1.0.0\n│  ├─ licenses: MIT OR ISC\n`; beta license list becomes child keys `0`,`1`,`2`; alpha/kappa license text literals contain unindented continuation lines; final `└─ theta@1.0.0` ends with `   └─ path: /scan/node_modules/theta\n`. Summary has exactly the separate complete fixture output above. Reconstruction risk **moderate**, especially prototype collisions, ancestry and newer versus unpinned legacy JS enumeration.
-
-### F-009 summary special keys and renderer-owned failures
-
-**Summary uses two normal `{}` objects**, not clean dictionaries. For each truthy `.licenses`, perform JS property-key coercion, then `counts[key] = counts[key] || 0; counts[key]++`. Thus numeric/index-looking keys may reorder at both `Object.keys` passes, and symbols used as count keys never enter the sorted entries. Arrays group by their whole coercion: ordinary string array yields comma-joined value with empty slots for null/undefined; a truthy empty array groups under the empty string, giving an empty-key tree glyph. Comparator is exactly `b.count - a.count`; no explicit secondary comparator (ties stable on modern Node, and NaN comparator results act as 0). Do not replace inherited properties such as `constructor` with a zero default. The following examples assume unmodified standard `Object.prototype` and current ECMAScript own-key order:
-
-| Direct summary input | Exact output or failure |
-|---|---|
-| `{a:{licenses:"__proto__"}}` | `""`; first assignment goes through inherited setter, increment converts inherited prototype object to NaN and primitive write does not create an own property; no count key survives. |
-| `{a:{licenses:"constructor"},b:{licenses:"toString"}}` | `"├─ constructor: NaN\n└─ toString: NaN\n"`; inherited functions are truthy initial values; conversion on increment makes own `NaN` counts; results compare as tie. |
-| `{a:{licenses:"hasOwnProperty"}}` | Own count becomes `NaN`, copied as own into sorted count object, then treeify tries to invoke it as predicate; native TypeError at `obj.hasOwnProperty(branch)`. |
-| `{a:{licenses:[]}}` | `"└──┐: 1\n"`; coerced count key `""`, not falsy empty input license. |
-| `{a:{licenses:"10"},b:{licenses:"2"},c:{licenses:"MIT"},d:{licenses:"MIT"}}` | `"├─ 2: 1\n├─ 10: 1\n└─ MIT: 2\n"`; sort places MIT count first logically but final object reenumerates integer keys first. |
-
-**Renderer boundary.** Neither CLI renderer selection nor the render helpers introduce an explicit error message, `catch`, or `process.exit`. Direct helper native errors **throw to caller**; no streams unless caller chooses to print, and `print` invokes `console.log` only after `asTree` returns. In CLI callback, a renderer exception escapes **before** `asFiles`, output-directory creation, report writes, or stdout report; in a plain Node subprocess with no handler it appears on stderr and exits **1**. If an earlier callback error existed, CLI has already printed `Found error` and that error, and optional debug can already have emitted lines; those are not renderer diagnostics. No exception below is converted into `Found error` by rendering. Use semantic class/trigger plus representative modern wording; Node patch/version isn't pinned and native text/stack can vary. Stack, location excerpts and version banner stay out of scope.
-
-| Renderer / triggering input | Throw point and controlled expectation |
-|---|---|
-| Tree or summary with shadow/absent `hasOwnProperty` and any enumerable key | Native TypeError at exact expression `obj.hasOwnProperty(branch)`; modern diagnostic `TypeError: obj.hasOwnProperty is not a function`. Tree may have accumulated internal strings, but never returns or writes a partial report. Empty null-prototype object is not a failure. |
-| CSV, Markdown or summary direct helper called with `sorted=null`/`undefined` | `Object.keys(sorted)` throws native TypeError (modern `Cannot convert undefined or null to object`). No return even if CSV already built internal header. Tree on these inputs returns empty instead. |
-| Input map `{foo:null}` to direct helper | CSV default hits `.licenses`; CSV custom hits first selected `module[item]` (no fallback); Markdown both layouts hit `.repository`; summary hits `.licenses`. These are native TypeErrors, e.g. modern `Cannot read properties of null (reading 'licenses')` for CSV default/summary. Tree/JSON do not reject null record values for this reason. |
-| Symbol used as concatenated value in tree, CSV, or Markdown | Native TypeError at `': ' + root` or format concatenation (modern `Cannot convert a Symbol value to a string`). Distinct from summary's symbol-as-key omission. Likewise an object without a usable primitive conversion can throw in concatenation or summary key coercion (modern `Cannot convert object to primitive value`). Runtime getter/proxy/override exceptions are not caught. |
-| JSON formatter injected with an enumerable cycle or a BigInt without serializing `toJSON` | `JSON.stringify(records,null,2)` throws native TypeError (modern headings `Converting circular structure to JSON` and `Do not know how to serialize a BigInt`). No report LF appended and no writes. Shared *acyclic* reference is not a cycle. Native serialization intentionally calls `toJSON` when callable; exceptions propagate. These adversarial JS values are not manufactured by ordinary acyclic manifest/config JSON files. |
-| Tree recursion on sufficiently deep acyclic (or before reaching a distant cyclic backedge) input | Native `RangeError` at stack exhaustion (modern `Maximum call stack size exceeded`); no deterministic source-level depth threshold or partial write. |
-
-**Reachable CLI failure fixture (derived, not executed):** `/render-error` exists and has only `package.json` = `{"name":"edge","version":"1.0.0","licenses":["hasOwnProperty"]}\n` (no `node_modules`). Invoke `--start /render-error --summary --no-color` with debug off, no filters or policy flags. `flatten` takes raw array member and unwraps to string `"hasOwnProperty"`; post-selection retains it unchanged. `asSummary` creates own property `"hasOwnProperty":NaN` as above; treeify throws before delivery. Stdout exactly `""`, stderr native TypeError diagnostic with the semantic message above, no application-authored `Found error` or other renderer diagnostic, ordinary Node exit **1**. Adding `--out /render-error/report` or `--files /render-error/copies` does not bypass rendering, and neither destination is written/created by this invocation. `--json --summary` instead selects JSON and emits the license string. This is separate from the canonical successful `/scan` fixture and from F-003 null-config, F-007 selection, F-008 policy and F-010 sink errors.
-
-**mkdirp 0.5.6** (`node_modules/mkdirp/index.js`): `mkdirp.sync` resolves path, mkdir with default `0777` (OS umask applies), recurses parent and retries on ENOENT, otherwise stat and accept an existing directory, or rethrow original error. Return is first path created or null, unused here. Fixture `/export/report.json` requires `/export`; repeated copy mkdir for the same existing directory succeeds. `/export` as regular file instead rethrows mkdir's system error (exact native message varies by target). Risk low.
-
-**debug 3.2.7** (`node_modules/debug/src/{common,node}.js`, `node_modules/debuglog/debuglog.js` for resolver): application sets `license-checker:error` (stderr) and `license-checker:log` (`console.log.bind(console)`, stdout). `DEBUG` split `/[\s,]+/`; `*` → `.*?`, leading `-` means reject, regex anchored, skips tested before enables, disabled means no output. `DEBUG_*` env recognized case-insensitively as inspect options, names lowercased then `_x` to uppercase `X`, values yes/on/true/enabled → true, no/off/false/disabled → false, exact `null` → null, otherwise `Number(val)`. Color follows Boolean `colors` if present or stderr TTY, independent of Chalk and despite the log sink being stdout. Non-ANSI prefix is ISO date plus space unless `hideDate`, then namespace plus space; ANSI prefix uses namespace hash (`hash=(hash<<5)-hash+charCode`, signed 32-bit) into color palette, wraps namespace, repeats prefix at each LF and appends colored `+<elapsed>` suffix. Error argument is coerced to `.stack || .message` (stack artifacts out of scope). `DEBUG=license-checker:log DEBUG_HIDE_DATE=1 DEBUG_COLORS=0` adds `license-checker:log scanning /scan\n` before fixture JSON; fixture constraints satisfied and missing range with no found package does not call opts.log. Resolver and scoped reader use separate `NODE_DEBUG` categories `read-installed` and `rds` through util.debuglog (fallback formats `%s %d: %s` to stderr). Nopt debug uses direct stderr console, whenever `DEBUG_NOPT || NOPT_DEBUG` is truthy. Risk **moderate**.
-
-### Complete spdx-correct ordered tables
-
-Source is the indexed dependency above; `s` denotes the current identifier and replacements are JS first-match except `g`. Each candidate passed to `validTransformation` is trimmed before parse; if same as input skip. This is correction for **filtering** only, never for primary license-field output.
-
-```text
- 1 s.toUpperCase()
- 2 s.trim()
- 3 s.replace(/\./g, '')
- 4 s.replace(/\s+/g, '')
- 5 s.replace(/\s+/g, '-')
- 6 s.replace('v', '-')
- 7 s.replace(/,?\s*(\d)/, '-$1')
- 8 s.replace(/,?\s*(\d)/, '-$1.0')
- 9 s.replace(/,?\s*(V\.|v\.|V|v|Version|version)\s*(\d)/, '-$2')
-10 s.replace(/,?\s*(V\.|v\.|V|v|Version|version)\s*(\d)/, '-$2.0')
-11 s[0].toUpperCase() + s.slice(1)
-12 s.replace('/', '-')
-13 s.replace(/\s*V\s*(\d)/, '-$1').replace(/(\d)$/, '$1.0')
-14 s + (s.indexOf('3.0') !== -1 ? '-or-later' : '-only')
-15 s + 'only'
-16 s.replace(/(\d)$/, '-$1.0')
-17 s.replace(/(-| )?(\d)$/, '-$2-Clause')
-18 s.replace(/(-| )clause(-| )(\d)/, '-$3-Clause')
-19 s.replace(/\b(Modified|New|Revised)(-| )?BSD((-| )License)?/i, 'BSD-3-Clause')
-20 s.replace(/\bSimplified(-| )?BSD((-| )License)?/i, 'BSD-2-Clause')
-21 s.replace(/\b(Free|Net)(-| )?BSD((-| )License)?/i, 'BSD-2-Clause-$1BSD')
-22 s.replace(/\bClear(-| )?BSD((-| )License)?/i, 'BSD-3-Clause-Clear')
-23 s.replace(/\b(Old|Original)(-| )?BSD((-| )License)?/i, 'BSD-4-Clause')
-24 'CC-' + s
-25 'CC-' + s + '-4.0'
-26 s.replace('Attribution','BY').replace('NonCommercial','NC').replace('NoDerivatives','ND').replace(/ (\d)/,'-$1').replace(/ ?International/,'')
-27 'CC-' + [rule 26] + '-4.0'
-```
-
-#### F-007 expanded transposition and fallback tables
-
-Evidence: `/workspace/node_modules/spdx-correct/index.js` (installed **3.2.0**) and `/workspace/node_modules/spdx-license-ids/index.json` (installed **3.0.24**). The latter is the **current** 708-ID table; deprecated IDs and exception names are not inputs to fallback table generation. Both files were fetched in full through CodeGraphContext. The lists below were derived from the returned literals/data, not by executing the source module.
-
-**Exact sort:** compare `b[0].length - a[0].length` (JS UTF-16 code units). If nonzero use it; otherwise compare `a[0].toUpperCase().localeCompare(b[0].toUpperCase())`. A comparator tie retains declaration/concatenation order under stable sort, including case variants. The numbered lists show the **English (`en-US`) collation, stable-sort** reference order. Source leaves `localeCompare` locale/options implicit and does not pin Node/ICU; do not claim a locale-independent bytewise tie-breaker. The numbers are order labels only. Left/right strings are quoted to preserve case and leading spaces exactly.
-
-**Transposition use:** visit rows in order. Match original identifier via case-sensitive `.indexOf(pattern) > -1`; apply `.replace(pattern, replacement)` to the **first** occurrence only. Each row tries the original identifier, not the failed previous candidate. First pass accepts corrected candidate immediately if SPDX-valid, else tries ordered transformations 1–27 on that corrected candidate; keep searching if the result is null. A later pass after direct fallback retries the same transpositions, but checks only the last-resort table on each replaced candidate. Duplicate `GLP` and differing replacement rows for the same long LGPL phrases are intentional.
-
-```text
- 1. "GNU LESSER GENERAL PUBLIC LICENSE" → "LGPL"
- 2. "GNU Lesser General Public License" → "LGPL"
- 3. "GNU LESSER GENERAL PUBLIC LICENSE" → "LGPL-2.1"
- 4. "GNU Lesser General Public License" → "LGPL-2.1"
- 5. "LESSER GENERAL PUBLIC LICENSE" → "LGPL"
- 6. "Lesser General Public License" → "LGPL"
- 7. "LESSER GENERAL PUBLIC LICENSE" → "LGPL-2.1"
- 8. "Lesser General Public License" → "LGPL-2.1"
- 9. "Universal Permissive License" → "UPL"
-10. "GNU General Public License" → "GPL"
-11. "GNU GENERAL PUBLIC LICENSE" → "GPL"
-12. "Mozilla Public License" → "MPL"
-13. "Gnu public license" → "GPL"
-14. "GNU Public License" → "GPL"
-15. " International" → ""
-16. " or later" → "+"
-17. "-License" → ""
-18. "GNU LGPL" → "LGPL"
-19. "GNU GLP" → "GPL"
-20. "GNU GPL" → "GPL"
-21. "GNU/GPL" → "GPL"
-22. "Claude" → "Clause"
-23. "WTFGPL" → "WTFPL"
-24. "APGL" → "AGPL"
-25. "APL" → "Apache"
-26. "GLP" → "GPL"
-27. "GLP" → "GPL"
-28. "GNU" → "GPL"
-29. "Gpl" → "GPL"
-30. "GUN" → "GPL"
-31. "ISD" → "ISC"
-32. "IST" → "ISC"
-33. "MTI" → "MIT"
-34. "WTH" → "WTF"
-35. "+" → ""
-```
-
-**Generation and lookup of all fallback rows:** for each current SPDX ID, apply `/^(.*)-\d+\.\d+$/`; group its full ID by captured base or by `null` if no match (ordinary object key `"null"`). Retain a group exactly when it contains one full ID, the key is not `null`, and the key is not `"APL"`; project the key and sole full ID. The 488 unmatched IDs share the `"null"` key and therefore fail the size-one check (the source `item[0] !== null` is not a comparison to string `"null"`). `APL` would have the sole `APL-1.0` but is explicitly excluded. Append all 93 generated rows to 29 literal rows, then sort the combined **122** rows by the comparator above. In `validLastResort`, uppercase the **input only**, then perform case-sensitive literal substring checks against these **unmodified** patterns in order. The first hit returns its listed value, without revalidating it; the outer function still runs its `upgradeGPLs` postprocessing when enabled. Miss → `null`. Thus rows such as `"Affero"` and `"libselinux"` appear in the exact data even though their mixed/lowercase patterns cannot match the uppercased input as written.
-
-```text
-  1. "ESA-PL-strong-copyleft" → "ESA-PL-strong-copyleft-2.4"
-  2. "MIT +NO-FALSE-ATTRIBS" → "MITNFA"
-  3. "ESA-PL-weak-copyleft" → "ESA-PL-weak-copyleft-2.4"
-  4. "Sendmail-Open-Source" → "Sendmail-Open-Source-1.1"
-  5. "ParaType-Free-Font" → "ParaType-Free-Font-1.3"
-  6. "ESA-PL-permissive" → "ESA-PL-permissive-2.4"
-  7. "LZMA-SDK-9.11-to" → "LZMA-SDK-9.11-to-9.20"
-  8. "Community-Spec" → "Community-Spec-1.0"
-  9. "CDLA-Sharing" → "CDLA-Sharing-1.0"
- 10. "Hippocratic" → "Hippocratic-2.1"
- 11. "LiLiQ-Rplus" → "LiLiQ-Rplus-1.1"
- 12. "OGDL-Taiwan" → "OGDL-Taiwan-1.0"
- 13. "Ubuntu-font" → "Ubuntu-font-1.0"
- 14. "CERN-OHL-P" → "CERN-OHL-P-2.0"
- 15. "CERN-OHL-S" → "CERN-OHL-S-2.0"
- 16. "CERN-OHL-W" → "CERN-OHL-W-2.0"
- 17. "DL-DE-ZERO" → "DL-DE-ZERO-2.0"
- 18. "libselinux" → "libselinux-1.0"
- 19. "OGL-Canada" → "OGL-Canada-2.0"
- 20. "3D-Slicer" → "3D-Slicer-1.0"
- 21. "Frameworx" → "Frameworx-1.0"
- 22. "Inner-Net" → "Inner-Net-2.0"
- 23. "Interbase" → "Interbase-1.0"
- 24. "2 CLAUSE" → "BSD-2-Clause"
- 25. "2-CLAUSE" → "BSD-2-Clause"
- 26. "3 CLAUSE" → "BSD-3-Clause"
- 27. "3-CLAUSE" → "BSD-3-Clause"
- 28. "ARTISTIC" → "Artistic-2.0"
- 29. "DL-DE-BY" → "DL-DE-BY-2.0"
- 30. "LZMA-SDK" → "LZMA-SDK-9.22"
- 31. "Sendmail" → "Sendmail-8.23"
- 32. "TAPR-OHL" → "TAPR-OHL-1.0"
- 33. "CUA-OPL" → "CUA-OPL-1.0"
- 34. "ECLIPSE" → "EPL-1.0"
- 35. "Elastic" → "Elastic-2.0"
- 36. "LiLiQ-P" → "LiLiQ-P-1.1"
- 37. "LiLiQ-R" → "LiLiQ-R-1.1"
- 38. "NCGL-UK" → "NCGL-UK-2.0"
- 39. "OpenMDW" → "OpenMDW-1.0"
- 40. "OpenPBS" → "OpenPBS-2.3"
- 41. "OSET-PL" → "OSET-PL-2.1"
- 42. "Unicode" → "Unicode-3.0"
- 43. "XFree86" → "XFree86-1.1"
- 44. "AFFERO" → "AGPL-3.0-or-later"
- 45. "Affero" → "AGPL-3.0-or-later"
- 46. "APACHE" → "Apache-2.0"
- 47. "CATOSL" → "CATOSL-1.1"
- 48. "CC-PDM" → "CC-PDM-1.0"
- 49. "Condor" → "Condor-1.1"
- 50. "etalab" → "etalab-2.0"
- 51. "JasPer" → "JasPer-2.0"
- 52. "libpng" → "libpng-2.0"
- 53. "ODC-By" → "ODC-By-1.0"
- 54. "OPL-UK" → "OPL-UK-3.0"
- 55. "Python" → "Python-2.0"
- 56. "RHeCos" → "RHeCos-1.1"
- 57. "SAX-PD" → "SAX-PD-2.0"
- 58. "TORQUE" → "TORQUE-1.1"
- 59. "Watcom" → "Watcom-1.0"
- 60. "Xdebug" → "Xdebug-1.03"
- 61. "BOOST" → "BSL-1.0"
- 62. "C-UDA" → "C-UDA-1.0"
- 63. "CC-SA" → "CC-SA-1.0"
- 64. "D-FSL" → "D-FSL-1.0"
- 65. "ErlPL" → "ErlPL-1.1"
- 66. "GPL-1" → "GPL-1.0-only"
- 67. "GPL-2" → "GPL-2.0-only"
- 68. "GPLV1" → "GPL-1.0-only"
- 69. "GPLV2" → "GPL-2.0-only"
- 70. "NICTA" → "NICTA-1.0"
- 71. "NPOSL" → "NPOSL-3.0"
- 72. "O-UDA" → "O-UDA-1.0"
- 73. "OPUBL" → "OPUBL-1.0"
- 74. "SimPL" → "SimPL-2.0"
- 75. "SISSL" → "SISSL-1.2"
- 76. "TGPPL" → "TGPPL-1.0"
- 77. "AGPL" → "AGPL-3.0-or-later"
- 78. "BEER" → "Beerware"
- 79. "BOLA" → "BOLA-1.1"
- 80. "BUSL" → "BUSL-1.1"
- 81. "CDDL" → "CDDL-1.1"
- 82. "COIL" → "COIL-1.0"
- 83. "CPAL" → "CPAL-1.0"
- 84. "CPOL" → "CPOL-1.02"
- 85. "FUCK" → "WTFPL"
- 86. "LGPL" → "LGPL-3.0-or-later"
- 87. "NASA" → "NASA-1.3"
- 88. "NBPL" → "NBPL-1.0"
- 89. "OCLC" → "OCLC-2.0"
- 90. "ODbL" → "ODbL-1.0"
- 91. "OLFL" → "OLFL-1.3"
- 92. "PDDL" → "PDDL-1.0"
- 93. "RPSL" → "RPSL-1.0"
- 94. "SSPL" → "SSPL-1.0"
- 95. "UNLI" → "Unlicense"
- 96. "Zend" → "Zend-2.0"
- 97. "ZLIB" → "Zlib"
- 98. "BSD" → "BSD-2-Clause"
- 99. "BSL" → "BSL-1.0"
-100. "CAL" → "CAL-1.0"
-101. "CC0" → "CC0-1.0"
-102. "CDL" → "CDL-1.0"
-103. "CPL" → "CPL-1.0"
-104. "GNU" → "GPL-3.0-or-later"
-105. "GPL" → "GPL-3.0-or-later"
-106. "IPL" → "IPL-1.0"
-107. "MIT" → "MIT"
-108. "MPL" → "MPL-2.0"
-109. "MVT" → "MVT-1.1"
-110. "OGC" → "OGC-1.0"
-111. "OPL" → "OPL-1.0"
-112. "OSC" → "OSC-1.0"
-113. "PSF" → "PSF-2.0"
-114. "QPL" → "QPL-1.0"
-115. "SPL" → "SPL-1.0"
-116. "SUL" → "SUL-1.0"
-117. "TPL" → "TPL-1.0"
-118. "UCL" → "UCL-1.0"
-119. "UPL" → "UPL-1.0"
-120. "VSL" → "VSL-1.0"
-121. "WTF" → "WTFPL"
-122. "X11" → "X11"
-```
-
-**Worked correction outcomes (derived):** `MTI` → first transposition-phase valid candidate `MIT`; `terms for CERN-OHL-P` → generated row 14, `CERN-OHL-P-2.0`; `terms for libselinux` → `null` (row 18 does not match the uppercased string and no other row wins). `MIT +NO-FALSE-ATTRIBS` → fallback row 2 `MITNFA`, not shorter `MIT`, after validation/transforms/replacement attempts fail. `Apache` → literal row 46 `Apache-2.0`. `+` exercises an unchecked transformation rather than a null return: stripping terminal plus leaves invalid empty string, as does the `"+" → ""` transposition; that transposition's `validTransformation("")` reaches rule 11 and attempts `.toUpperCase()` on `undefined` (native TypeError; modern message `Cannot read properties of undefined (reading 'toUpperCase')`). These are **correction-library** results, not primary license classification or by themselves the result of `--exclude`.
-
-**F-007 gate:** all table pairs and their comparison/consumption order are explicit. Source runtime collation is the stated portability assumption, not a missing data dependency.
+| `NOTICE.md` | regular file, `"markdown notice\n"` |
+| `notice.txt` | regular file, `"plain notice\n"` |
+| `notice.zip` | directory |
+| `notice.zzz` | symlink to `notice.txt` |
+| `notice.txt.bak` | regular file, `"not a NOTICE entry\n"` |
+
+Assumption: for this worked case the actual `fs.readdirSync` vector is `["LICENSE","NOTICE","NOTICE.md","notice.txt","notice.txt.bak","notice.zip","notice.zzz","package.json"]`. This is an explicit input-order assumption, not a claim that `fs.readdirSync` must sort paths. `flatten` uses Node `fs.readdirSync`, not the dependency resolver's sorted scoped `node_modules` reader. The original-cased candidate vector is `["NOTICE","NOTICE.md","notice.txt","notice.zip","notice.zzz"]`: uppercasing and replacing the final extension string once admits the first three names and both non-file entries, but `notice.txt.bak` leaves `NOTICE.TXT` and is excluded. No notice read is attempted. The sequential lstat results are regular, regular, regular, directory, symlink. With `--relativeLicensePath` the writes are `"node_modules/d/NOTICE"`, `"node_modules/d/NOTICE.md"`, then `"node_modules/d/notice.txt"`; the remaining iterations leave it unchanged. The full `d` record is unchanged from the baseline except its last field is `"noticeFile":"node_modules/d/notice.txt"`. Without the flag this value is `"/audit/desk/node_modules/d/notice.txt"`. Reversing the relative input positions of `notice.txt` and `NOTICE.md` makes `NOTICE.md` win. `"noticeFile":false` in the custom schema suppresses only the custom overlay's assignment, not the native field: the lstat loop does not call `include`, and CSV/Markdown still iterate that schema key. `licenseFile`, copyright and license text still come from `LICENSE` in this fixture; NOTICE is not a license classification input.
 
 ## Dependency Notes
 
-`package.json` supplies **ranges**, not exact pins; the second column below is verbatim. Last column is indexed installed manifest evidence, not an assertion that the source checkout locked a transitive set. Runtime entry `./lib/index.js`; bin `./bin/license-checker`; `preferGlobal:true`; license `BSD-3-Clause`; scripts `changes: github-changes -o davglass -r license-checker`, `contrib: ./scripts/contrib.js`, `pretest: eslint --fix .`, `test: jenkins-mocha ./tests/*.js`, `posttest: nyc check-coverage && nyc report -r lcov -r text -r text-summary`. NYC excludes `**/tests/*.js`, thresholds lines 99, statements 99, functions 100, branches 99; this historical tooling is not a Go requirement.
+Source manifest declares ranges, not exact versions; exact resolved versions below are from indexed `node_modules/.package-lock.json`. The indexed install is an evidence snapshot, not an assertion that the historical test environment used the same versions. In particular historical test assert `abbrev@1.0.9` differs from indexed `abbrev` 1.1.1.
 
-| Dependency | Declared | Use | Indexed installed |
+| Manifest constraint | Indexed pin | Call site and role |
+|---|---:|---|
+| chalk `^2.4.1` | 2.4.2 | `lib/args.js`, `lib/index.js`, `bin/license-checker`: detect ANSI capability, decorate sentinels/keys |
+| debug `^3.1.0` | 3.2.7 | `lib/index.js` diagnostic namespace filtering and formatting |
+| mkdirp `^0.5.1` | 0.5.6 | `bin/license-checker`, `asFiles`: recursive sync mkdir. Exact ENOENT retry, existing-directory check and original-error propagation are traced in [F-007 filesystem sinks](#f-007-filesystem-sinks-and-error-examples). |
+| nopt `^4.0.1` | 4.0.3 | `lib/args.js` process argument parsing/normalization |
+| read-installed `~4.0.3` | 4.0.3 | `init` local logical dependency graph |
+| semver `^5.5.0` | 5.7.3 | Not directly imported; read-installed range/version matching and normalize-package-data version cleanup |
+| spdx-correct `^3.0.0` | 3.2.0 | `init` correction/partition for exclusions |
+| spdx-expression-parse `^3.0.0` | 3.0.1 | `lib/license.js` validity probe; correction and satisfaction AST |
+| spdx-satisfies `^4.0.0` | 4.0.1 | `init` license/exclusion expression matching |
+| treeify `^1.1.0` | 1.1.0 | `asTree`, `asSummary` display lines |
+
+Development manifest: `camden.jshint=github:cfjedimaster/brackets-jshint`, `detectionizr=*`, `eslint=^4.19.1`, `format-package-json=^0.2.0`, `git-contributors=^0.2.3`, `github-changes=^1.1.2`, `istanbul=^0.4.3`, `jenkins-mocha=^6.0.0`, `locale=^0.1.0`, `queue=^4.4.2`, `request=^2.85.0`, `rimraf=^2.6.2`. Exact dev versions not in indexed lock snapshot. ESLint lint/fix in pretest, Jenkins Mocha runs `./tests/*.js`; posttest `nyc check-coverage && nyc report -r lcov -r text -r text-summary`; thresholds lines/statements/branches 99, functions 100, excluding `**/tests/*.js`. Format-package-json/GitContributors used in out-of-scope contributors update; rimraf cleans the file export test; locale and the remaining dev install tree furnish historical fixture data. Runtime built-ins: `fs`, `path`, JSON, console/process, no service storage or network.
+
+## Source-Dependency Contracts
+
+### nopt / abbrev / osenv — 4.0.3 / 1.1.1 / 0.1.5
+
+Derived from `node_modules/nopt/lib/nopt.js`, `node_modules/abbrev/abbrev.js`, `node_modules/osenv/osenv.js`, `node_modules/os-homedir/index.js`. Full argv in, skip 2, options object plus `argv` with enumerable fields `remain`, `cooked`, `original` in this order; nonenumerable `toString` JSON-quotes and space-joins original. First split `--x=y`, expand exact known options before shorthand, exact `v/h` short forms and all-short-letter clusters, then uniquely identifying long prefix, repeated `no-` toggles. Prefix algorithm: lexical sort; for each distinct known name compare character-by-character with prior and next, produce every prefix at/after first unique length (always accepts full name). A token of only ≥2 dashes terminates parsing. `Boolean` consumes exact next `'true'`/`'false'` if present (negation toggles), otherwise defaults true/false per negation; `String` missing value gives `""` unless a terminator makes it `true` then cleaning stringifies; option-shaped following token gives `""` and is reprocessed. Known non-array option repetition last wins. Unknown options permitted; no `=` gives Boolean-style, with `=` consumes value; repeated become arrays; cleaning trims strings, default unknown types allow literal null/true/false while known booleans use numeric truthiness or false/null strings as defined. Path rejects true, otherwise resolve absolute after `~/` from memoized OS home if supported; negated non-boolean path is false then stringified to resolved `false`. Literal unknown custom object type `{}` cannot validate a scalar.
+
+Worked examples: `-vh` → `version:true,help:true` (help wins); `--summ` → `summary:true`; `--json=false -- out` → `json:false`, `argv.remain:["out"]`, then discarded by app; `--csvComponentPrefix` with no token → `""`; `--out` with no token removed; `--out ./report` from `/audit/desk` → `/audit/desk/report`. Fixture parses `json`, `relativeLicensePath` as true, start as untouched string, customPath absolute. High risk of replacing permissive nopt with strict parser; shape of `argv` itself is not report data.
+
+#### F-001: nopt debug stream (4.0.3)
+
+`node_modules/nopt/lib/nopt.js:3–5`: at module initialization choose `process.env.DEBUG_NOPT || process.env.NOPT_DEBUG ? function () { console.error.apply(console, arguments) } : function () {}`. Both missing or empty → no nopt diagnostics. Either nonempty value (even `0`, `false`, or `no` as strings) enables the same single logger. There is no namespace, prefix, timestamp, severity label, or `DEBUG` filter supplied by nopt. Each call goes to **stderr** via native `console.error`, even for help/version; no normal report stream change and no exit change from enabling debug. The first call dumps the **entire** raw argv, including Node/executable paths and all values; `--` controls parsing, not this dump. This occurs before `setDefaults`, so no default `start`, `direct` or color object is logged as a parsed default.
+
+Exact debug invocations, with arguments shown as code to distinguish the literal format string from subsequent values:
+
+| Site | Calls and order |
+|---|---|
+| Before slicing (`:32`) | `debug(types, shorthands, args, slice)` — known type map, shorthand map, full argv, `2` for this CLI |
+| Enter parse (`:243`) | `debug("parse", args, data, remain)` — sliced mutable args, initially `{}`, initially `[]` |
+| Token loop (`:251`, `:273`, `:275`, `:414`) | `debug("arg", arg)` for each iteration, including terminator when visited. Option branch splits first `=` after this call, then resolves shorthand. On lazy construction of `___singles`, `debug('shorthand singles', singles)` inside resolve (once for a given shorthands object; app keys `v`, `h` in that order). Back in parse: `debug("arg=%j shRes=%j", arg, shRes)`; if truthy expansion, `debug(arg, shRes)` before splice/reparse. Consumed separate values are not new iterations; a rewritten shorthand is logged again on its next iteration. |
+| Clean, one own data key at a time (`:68–127`) | `debug("val=%j", val)` (value array); `debug("types=", type)` (type array); per string `debug("string %j", val)` **before** trim, then as applicable `debug("jsonable %j", val)`, `debug("convert to number", val)`, or `debug("convert to date", val)`. Unknown keys pass through without known-type validation. Known keys: `debug("prevalidated val", d, val, types[k])`; validation subtrace below; then success `debug("validated val", d, val, types[k])`, or `debug("invalid: "+k+"="+val, types[k])` if no installed invalid handler and handler is not `false` (the app does not set one). After mapping/filtering: removed key → `debug('VAL HAS NO LENGTH, DELETE IT', val, k, type.indexOf(Array))`; if input held an array and is retained → `debug(isArray, data[k], val)` before reassignment; finally `debug("k=%s val=%j", k, val, data[k])` on every cleaned key, including removed keys. |
+| Validate (`:154`, `:161`, `:203–236`) | NaN type: `debug("Poison NaN", k, val, type)`. Explicit exact allowed value: `debug("Explicitly allowed %j", val)`. Otherwise, for each type definition visited in order String, Boolean, url, Number, path, Stream, Date: `debug("test type %j %j %j", k, val, types[i])`; if Number/Date validator called it adds `debug("validate Number %j %j %j", k, val, isNaN(val))` or `debug("validate Date %j %j %j", k, val, s)` respectively. On completion of definition loop, `debug("OK? %j (%j %j %j)", ok, k, val, types[i])`; if exhausted, `types[i]` is undefined. Recursive array-type validation can repeat these calls. The CLI's declared options do not use Number/Date. |
+
+Worked trace for `DEBUG_NOPT=0` and `--help`, first invocation: dump known map, `{v:["--version"],h:["--help"]}`, full argv and `2`; then the following native-console rendering of the remaining calls (followed by F-001 help output and exit 0):
+
+```text
+parse [ '--help' ] {} []
+arg --help
+arg="--help" shRes=null
+val=[true]
+types= [ [Function: Boolean] ]
+prevalidated val { help: true } true [Function: Boolean]
+test type "help" true "String"
+test type "help" true "Boolean"
+OK? true ("help" true "Boolean")
+validated val { help: true } true [Function: Boolean]
+k=help val=[true] true
+```
+
+Assumption: the sample's whitespace, quote style, function labels, `undefined` formatting and lack of ANSI on inspected objects use modern Node native console with colors disabled and ordinary line width; file paths, full map dump, inspect wrapping, and possible ANSI depend on the host. The indexed contract is the exact arguments/call order and stderr routing, not that every Node version inspects objects identically. No source was run to obtain the sample.
+
+### read-installed and manifest normalization
+
+Derived from `node_modules/read-installed/read-installed.js` 4.0.3, `node_modules/readdir-scoped-modules/readdir.js` 1.1.0, `node_modules/slide/lib/async-map.js` 1.1.6, `node_modules/read-package-json/read-json.js` 2.1.2, `node_modules/json-parse-even-better-errors/index.js` 2.3.1, `node_modules/normalize-package-data/lib/normalize.js`, `node_modules/normalize-package-data/lib/fixer.js`, `node_modules/normalize-package-data/lib/extract_description.js` 2.5.0, and `node_modules/hosted-git-info/index.js`, `node_modules/hosted-git-info/git-host.js`, `node_modules/hosted-git-info/git-host-info.js` 2.8.9.
+
+1. Resolver takes folder, options, callback. Clones options, numeric depth or `Infinity` clamped ≥0; `dev` Boolean; per-scan realpath map and findUnmet seen list. Read scoped list (expand `@scope/kid`, lexically sorted; filter resulting names whose first character is `.` in resolver), manifest and lstat/realpath; missing installed list → empty. Under parent read errors return `(null, [])` (no array contribution to asyncMap); root missing/bad manifest can become synthetic `{dependencies:{},path:folder}` with `ANY` declarations for installed names; lstat errors take empty-array route. Realpath aliases reuse node object; symlink gains `link`, does not gain parent; parent navigation stops at links. Names mismatching install dir, or valid loose range mismatch, mark `invalid`, not discard; URL/tag ranges presumed valid if not a semver range. In installed-child loop check `depth > opts.depth` (not `>=`), clear that node's dependency map and yield node to that async-map slot rather than recurse. Reconciliation can add the current node under its own `realName` as a self-edge, and if there are no loop iterations there is no clearing at all. The loop computes `rv` from regular/dev specs but calls `readInstalled_` with `obj.dependencies[pkg]`, not `rv`; dev range alone does not trigger initial loose-range validation. AsyncMap gathers callback results in completion order; declared dependency keys keep original insertion when replaced, newly encountered physical children insert in completion order; top-level emission re-sorts by final key, but duplicate winner can be sensitive to traversal. Root and direct children are discovered for `depth:0`; inheritance can still resolve edges to already discovered nodes. Skip unresolved optional dependency strings. No lockfile or registry lookup.
+2. Node shape is shallow logical description, not JSON serialization: copied normalized manifest enumerable string keys (including arbitrary custom metadata and derived `_id`, see below), adding or replacing `invalid` if mismatch, `realName`, `dependencies`, `_dependencies`, `extraneous:true`, `path`, `realPath`, `link` (possibly undefined), `parent` for nonlink child, `depth`; then `peerDependencies` default `{}` in findUnmet, `root:true` on root, `peerInvalid:true` if flagged, and `extraneous:false` for reached nodes. `findUnmet` resolves each string via first object-valued dependency of name or `realName` match going up incl. self; keeps unmet string otherwise, writes mismatch log then marks found.invalid. Peer lookup begins at parent (or own dependencies at root); absent peer adds unresolved string, mismatch marks peerInvalid. Recursively resolve with identity seen guard. `unmarkExtraneous`: root, then recursively reachable via original `_dependencies` plus root/link dev requirements if `opts.dev`, plus peers, using same upward lookup. `_dependencies` and overlaid `dependencies` are distinct objects; adding dev/peer in unmark modifies original requirement map. Fields from this shape can enter custom output if truthy strings or falsy defaults; graph-valued fields aren't copied by `flatten`. For fixture concrete roles: root `path=realPath=/audit/desk,depth=0,realName=desk,link=undefined,no parent,root=true,extraneous=false`; `@team/a` and all immediate children have realName equal install name, `depth=1`, actual absolute path/realPath, parent=root, `link=undefined`, default peers `{}`; extra extraneous true, dev nonextraneous only in default scan; dependency of `@team/a` is the same b object; no invalid flags. Missing range is a string `1.x` and yields no row. High-risk: physical directory walk cannot reproduce these edges or reachability.
+3. Manifest reader callback folder/package.json UTF-8, strips BOM, `safeJSON` adds symbol fields for original newline/indent (discarded by resolver's enumerable-string copying). On ENOENT check non-directory, otherwise `index.js` fallback for `/**package` plus whitespace/end-of-line and terminating `**/` at line end, strip leading doc-comment stars and parse; same embedded-block parse attempted after JSON failure. Invalid JSON with no fallback returns `Error('Failed to parse json\n' + ex.message)` with `code:'EJSONPARSE'`, `file`; wrapped library parse message depends on runtime's JSON error syntax, then app resolver commonly swallows manifest errors. Cache cloning in this snapshot creates local arrays/objects but does not return them; do not model duplicate raw manifest texts as safe guaranteed cache hits. Readme glob accepts case-insensitive `README`/`README.*`, no directories; first match to `/\.m?a?r?k?d?o?w?n?$/i`, otherwise last exact uppercase-basename `README` seen or first match. Add `readme`, `readmeFilename`; no read success means both absent until normalization. Extra readers: optional AUTHORS → contributors (strip comment-only lines, trim/filter), gypfile/server.js generate scripts where absent, scriptpath strips leading `[./]node_modules/.bin/` form via `/^(\.[/\\])?node_modules[/\\].bin[\\/]/`, dirs populate man/bin, package bin normalized, bundle alias normalized and true expands dependency keys, `.git/HEAD` or referenced/packed refs determine `gitHead`; errors in optional reads not all equivalent (see source). No Git command.
+4. Normalize: exact order name, version, description, repository, modules, scripts, files, bin, man, bugs, keywords, readme, homepage, license, dependencies, people, typos; append `_id` as name@version. `name`: trim non-strict; default `""` when falsy, non-string `name field must be a string.`, invalid encoded/leading dot/reserved names produce `Invalid name: ` + JSON.stringify(name). `version`: missing `""`, otherwise `semver.valid(ver,true)` or `Error('Invalid version: "' + ver + '"')`, `semver.clean(ver,true)`. Fixture `v1.0.0` → `1.0.0`, `1.x` range includes 1.0.0; high risk loose parsing/prereleases at edges. Description: remove truthy non-string then if absent and readme not sentinel, trim/split on LF, skip initial hash-heading/blank lines with `d[s] && d[s].trim().match(/^(#|$)/)`, take first following block to empty line, join with spaces and trim. Missing readme → `ERROR: No README data found!`. License validates for warnings, does **not** change raw field. Dependencies: objectify strings split `/[\n\r\s\t ,]+/`; arrays keep strings and split each on `/(:?[@\s><=])/`, first prefix name, reconstruct/trim remainder/drop leading `@`; optionals overwrite matching dependency constraints; bundle keys add `*` if not already a dependency; dependencies and devDependencies drop non-string values and normalize hosted URL ranges. Author string or object → name plus ` <email|mail>` plus ` (url|web)` then parse regex `/^([^\(<]+)/`, `/<([^>]+)>/`, `/\(([^\)]+)\)/`, emitting `name`, `email`, `url` in that native object order when matched. Author.url becomes app url even if top-level url supplied. `g` readme `# G` with an empty line is followed by the description paragraph; normalizer stops treating blank/heading lines as header at first nonempty paragraph.
+5. Repo: `repositories[0]` overrides; strings become `{type:"git",url:r}`. Hosted recognizer accepts GitHub, BitBucket, GitLab, Gist, exact protocols/templates and host-path tests in indexed files; parses `owner/repo` as `github:owner/repo`, supports scp-like form, decodes path components, credential behavior protocol-dependent, returns unique recognized GitHost or undefined. For fixture `org/desk` → `github:org/desk` → hosted default `shortcut` → `git+https://github.com/org/desk.git`, and normalizer adds github `bugs.url` and `homepage` when absent; app emits `https://github.com/org/desk`. Non-hosted repository string like `https://example.org/repo.git` → preserves in normalized URL, app removes trailing `.git`. `homepage` is string with protocol, prepends `http://` to valid absent-protocol strings, deletes nonstring; author.url/app URL is separate. Graph only supplies normalization as indexed, never follows hyperlinks.
+
+#### F-004: worked graph edges and branch effects
+
+Evidence: read-installed `:194–245` (realpath cache and install edges), `:250–261` (physical insertion and optional string deletion), `:268–349` (inheritance and peers), `:352–398` (reachability and ancestor lookup), `lib/index.js::flatten` (record keys, visited cutoff and subtree pruning). Below, changes are independent variants of the realistic fixture. `X → Y` denotes an edge whose value is the same in-memory object, not a copied manifest.
+
+| Variant | Exact graph result and app-visible consequence |
+|---|---|
+| **Nested duplicate, same key:** add `node_modules/@team/a/node_modules/b/package.json` = `{"name":"b","version":"1.0.0","license":"Apache-2.0"}`. Keep both b installations and root declaration order. | `a.dependencies.b → nested b`, `desk.dependencies.b → hoisted b`; both are distinct objects with same record ID `b@1.0.0`. First `@team/a` descent inserts nested b, and root's direct hoisted b edge is skipped including its descendants. Emitted `b@1.0.0` has `Apache-2.0`, not the hoisted array. The map keys' sorted positions do not change. If only root manifest declaration order changes to put `b` before `@team/a`, hoisted b wins; its baseline `["BSD-3-Clause","MIT"]` returns. Remove the custom schema's `path:false` to observe which absolute package path is emitted. |
+| **Nested other version:** same addition but `"version":"2.0.0"`, leaving a's requirement `"1.x"`. | Initial physical range check flags nested `b.invalid=true`; a's dependency becomes the physically installed nested b, not hoisted b, regardless of satisfaction; both b versions emit. This physical mismatch sets invalid but does not call `opts.log("unmet dependency", …)`. |
+| **Inherited version mismatch:** no nested b; change `@team/a.dependencies.b` to `"2.x"`. | `findDep` finds hoisted b1 from parent, assigns `found.invalid=true`, stores the edge **anyway**. Calls `opts.log` with two exact argument strings: `"unmet dependency"` and `"/audit/desk/node_modules/@team/a requires b@'2.x' but will load\n/audit/desk/node_modules/b,\nwhich is version 1.0.0"`. The second newline follows the comma exactly. With debug log enabled, stdout receives this debug call using the namespace formatting contract; with it disabled there is no default diagnostic, exclusion, or exit. Result otherwise matches baseline. Changing the range to `"latest"` skips the validRange mismatch/log test and still resolves the edge. |
+| **Missing optional, even with hoisted installation:** change a's b declaration to `optionalDependencies:{"b":"1.x"}` and no local b install, root still installs b. | Normalizer merges b into a's requirements; a's reconciliation deletes `a.dependencies.b` while string. `_dependencies.b` remains `"1.x"`; it may still unmark root b through `findDep` during reachability, but `findUnmet(a)` no longer reconstructs the missing edge. Root b is visited directly and still emitted once. A local installed optional, by contrast, replaced the string before deletion and survives. |
+| **Peer found, peer missing, peer mismatched:** give `@team/a` no ordinary `dependencies`, and `peerDependencies:{"b":"2.x","z":"1.x"}`. | Parent b found and marked `peerInvalid:true` by peer check; no new entry `a.dependencies.b` is assigned by that branch, and no unmet-range logger call for the mismatch. Missing z is written to `a.dependencies.z = "1.x"`; no z row. `_dependencies` gets peer requirements during unmarking, so peer b can make a hoisted dependency non-extraneous even if root did not declare it (provided a is reached and physical b exists). A nonroot peer search checks parent map values as truthy, not only objects; an unresolved truthy range can short-circuit the upward search and is not proof of an installed peer. |
+| **Self-reference from declared range:** add `"dependencies":{"b":"1.x"}` to hoisted b without another b beneath it. | `findDep(b,"b")` ignores its range-valued child then matches `r.realName === "b"` at self. The stored edge `b.dependencies.b → b` is a cycle; identity guards in resolver and already-recorded key in `flatten` prevent unbounded recursion. An ancestor-name reference also resolves by `realName` if no closer object, e.g. a declaration `"desk":"1.x"` on a resolves back to the root. |
+| **Dev-only versus link boundary:** add `devDependencies:{"extra":"1.x"}` to ordinary a, no local extra. | Nonroot nonlink dev requirements are not added by `unmarkExtraneous`; `extra` remains extraneous. Separate link variant: add root requirement `linkdep:"*"` and a symlink `/audit/desk/node_modules/linkdep` → `/audit/linked` with `{"name":"linkdep","version":"1.0.0","devDependencies":{"inner":"1.x"}}` at the target, plus target `node_modules/inner/package.json` = `{"name":"inner","version":"1.0.0","license":"ISC"}`. Assumption: `/audit/linked` is the canonical realpath, and no other traversal aliases it. linkdep's graph `path` is symlink install path, `link` and `realPath` are `/audit/linked`, `parent` is absent, `depth:1`. `inner` is discovered by physical scan under the link path, parent=linkdep; root search above link stops there. With default dev, linkdep's dev requirements unmark inner; with production, inner stays extraneous and is skipped. |
+| **Realpath collision:** add two undeclared physical symlink install names `alias-a`, `alias-b` to the same external target manifest, and do not install that target separately. | First candidate passing `next` readiness records the cached object with its own `realName`, `path`, and link target; the other returns that same object. Root reconciliation uses **`dep.realName`**, so both callback values assign the winning realName key, not separate alias keys (a declared losing install name may still hold its unresolved range). The lexical launch order is not a guarantee of which wins. Assumption: filesystem resolves both links to the same canonical string and callbacks complete successfully, with no external alias already in cache. Preserve winner by actual resolver order, not by sorting realpaths. |
+| **Order-sensitive distinct subtree:** add two undeclared *ordinary* root siblings `p` and `q` with matching named manifests `{"name":"p","version":"1.0.0","dependencies":{"dup":"*"}}` and same for `q`. Install nested `dup@1.0.0` under each, with `"license":"MIT"` under p and `"license":"ISC"` under q. | With default scan, p and q are appended in completion order; both may be extraneous but neither is filtered without a scope flag. The first visited subtree contributes the sole `dup@1.0.0` row (MIT or ISC); lexical emission sort never decides the winning content. This contrasts with the baseline fixture, where the only two completion-dependent tails contain no competing key. |
+
+Dependency test corroboration (not additional application test requirements): indexed `node_modules/read-installed/test/depth-0.js` explicitly deletes self-edges before checking subdependency count; `node_modules/read-installed/test/extraneous-dev.js` distinguishes root requirements from ordinary child's dev-only dependency; `node_modules/read-installed/test/grandparent-peer.js` checks ancestor peer lookup; `node_modules/read-installed/test/cyclic-extraneous-peer-deps.js` and `node_modules/read-installed/test/linked-dep-dev-deps-extraneous.js` cover peer reachability cycles and link dev behavior. None were run.
+
+#### F-004: exact resolver error examples and boundary with F-005
+
+* **Missing start** `--start /audit/not-present --no-color --json`, no debug. Assumption: path is absent, `fs.lstat` returns a missing-path error and process uses ordinary Node console. Resolver `:170–189` returns `(null, [])`, not `(ENOENT, undefined)`; `resolveInheritance` sets `dependencies:{}`, `findUnmet` adds empty `peerDependencies`, root marker and non-extraneous state are set, and final resolver callback is `(null, graph)`. It is still an Array with these named properties. `flatten` deletes its nameless row and F-005 synthesizes `Error('No packages found in this path..')`. CLI stderr is `Found error\n` followed by first diagnostic line `Error: No packages found in this path..\n` (runtime stack omitted from contract); stdout is exactly `{}\n\n`; ordinary exit **0**. Runtime ENOENT from lstat is **not** the displayed diagnostic. Indexed `node_modules/read-installed/test/empty.js` asserts null error, a graph, and zero dependency keys on an unknown folder; app's `tests/test.js` only checks Error type for the no-package case.
+* **Root or child malformed manifest**: assume `package.json` exists as a zero-byte readable file, no `/**package…**/` fallback, directory is readable. `node_modules/read-package-json/read-json.js:95–103,464–470` and indexed `node_modules/json-parse-even-better-errors/index.js` yield outer `Error` with message prefix `Failed to parse json\n`, `code = "EJSONPARSE"`, and `file` equal to that manifest path. Assumption: native empty-input V8 message `Unexpected end of JSON input`, hence outer `.message` is `Failed to parse json\nUnexpected end of JSON input while parsing empty string`. At **root**, read-installed `:160–166` suppresses the error and uses synthetic `{dependencies:{},path:folder}`, then seeds declared `ANY` keys from the installed list; no root row but children may appear. At **child**, `next(er)` returns `(null, [])`; async-map concatenates zero items and no child object is inserted. A predeclared requirement may remain a string; if child was extra it has no edge at all. Neither prints the manifest error in ordinary CLI scan. If no rows are left, use the same recoverable no-packages behavior above. A manifest validation `Error('Invalid version: "' + data.version + '"')` from normalize-package-data (e.g. `version:"not-a-version"` → `Invalid version: "not-a-version"`) is forwarded to the reader callback and then swallowed at the same resolver branches, without any `EJSONPARSE` wrapper.
+* **Scoped list error**: create `node_modules/@bad` as a regular file alongside otherwise valid installed children. Assumption: scoped readdir on that path fails with native `Error: ENOTDIR: not a directory, scandir '/audit/desk/node_modules/@bad'`. The scoped reader forwards the failure, then read-installed sets `i=[]` for the whole root installed list; it does not keep adjacent valid children. Root declarations can remain unresolved strings. With the fixture's valid root manifest, root is emitted alone, no `Found error`, no default surfaced ENOTDIR. Same empty-list mapping for a `node_modules` enumeration error or absent `node_modules`. Optional debug channels can separately log operations; they do not turn swallowed filesystem errors into callback errors.
+* **Existing file instead of start folder**: for `--start /audit/desk/package.json --no-color --json`, assume ordinary regular file and POSIX filesystem. Resolver's child directory and nested manifest lookup fail, but root lstat and realpath succeed, so the synthetic root keeps `path="/audit/desk/package.json"`. Since `existsSync` is true on a file, app flatten `lib/index.js:152` attempts `fs.readdirSync` on that file. Assumption: POSIX Node diagnostic is `Error: ENOTDIR: not a directory, scandir '/audit/desk/package.json'`; this later exception is **not** swallowed by the resolver. Stderr, exit **1**, no `Found error` prefix, no JSON, excluding unrelated prior debug. This is different from missing start.
+* **Resolver reports a genuine `cb(er)` without graph**: top-level resolver has the branch at `:135–142` and app does not check `err` before using `json` at `lib/index.js:298–306`. If graph is undefined, earliest dereference on the default CLI path is `json.name` in `flatten` (`json.path` in the option construction if relative paths enabled). Assumption: modern V8 emits `TypeError: Cannot read properties of undefined (reading 'name')` (or `'path'`); fatal stderr/1, not a renderable callback error. This is a conditional source trace, **not** a claim that the ordinary missing/unreadable inputs above reach it: indexed ordinary I/O branches generally null out the error. No concrete natural trigger for that callback-without-graph branch was established by the index.
+
+### SPDX identifier/expression parser — 3.0.1
+
+Derived from `node_modules/spdx-expression-parse/index.js`, `node_modules/spdx-expression-parse/scan.js`, `node_modules/spdx-expression-parse/parse.js`; indexed data: `node_modules/spdx-license-ids/index.json`, `node_modules/spdx-license-ids/deprecated.json` (3.0.24), `node_modules/spdx-exceptions/index.json` (2.5.0). Scans literal spaces only, token attempt order `WITH` `AND` `OR` `(` `)` `:` `+`, `DocumentRef-` id, `LicenseRef-` id, standard/deprecated identifier or exception (`/[A-Za-z0-9-.]+/` as implemented, not an independently rewritten lexer). Parser accepts atoms in order parenthesized expression, document/license reference, standard license; trailing syntax rejected. `+` then optional `WITH` exception on standard licenses; precedence AND > OR, right-associative. Leaves `{license,plus?:true,exception?:string}` or `{license:"DocumentRef-x:LicenseRef-y"}` and binary `{left,conjunction:"and"|"or",right}`. App retains original expression, not AST or normalized output.
+
+Worked examples: `'MIT OR ISC'` → two standard atoms, binary or, original string to desk record; `ISC`, `BSD-2-Clause`, `MIT` → single leaves; `'MIT AND ISC OR BSD-2-Clause'` → or node whose left child is and; `'MIT OR'`, `''` and `'(  )'` → `TypeError: Cannot read properties of null (reading 'type')` in `parseLicenseRef` (see precise empty-parentheses trace below). `MIT +` → scanner ``Error: Space before `+` ``; `MIT WITH` → ``Error: Expected exception after `WITH` ``; `MIT\tOR ISC` → scanner ``Error: Unexpected `<TAB>` at offset 3`` where `<TAB>` denotes the actual tab; `hello` → ``Error: Unexpected `h` at offset 0``. Reference without id produces `Expected idstring at offset <index>`; missing colon after DocumentRef gets ``Expected `:` after `DocumentRef-...` ``. Missing close after valid operand gets ``Expected `)` ``; extra tokens after successful node get `Syntax error`. Deep standardized grammar plus implementation defects.
+
+Empty excluder exact trace: `'(  )'` scans `[OPERATOR('('),OPERATOR(')')]`; inner parseAtom at `)` tries all atom parsers, none returns a node; `parseParenthesizedExpression` consumes `)` and returns undefined; **outer** `parseAtom` now calls `parseLicenseRef()` because first operand is falsy, `token()` returns null and `t.type` throws `TypeError: Cannot read properties of null (reading 'type')`. This is not a scanner or explicit syntax error. With `--exclude 'Public Domain'` on fixture the first record is ISC and correction is truthy, so this exact uncaught failure occurs before output; the small Public Domain-only source test short-circuits and never sees this path.
+
+#### F-005: indexed parser data completeness
+
+CodeGraphContext returned the full `File.source` for each indexed table. Counts and checksums below were calculated on that **data**, not by running the parser or CLI. These files are local installed package snapshots with versions confirmed by the indexed lock/package manifests. Use the complete [SPDX snapshot appendix](#appendix-spdx-snapshot) for fixtures; examples alone are not a replacement dataset.
+
+| Indexed source / version | Complete table | Used by | Data checksum |
+|---|---:|---|---|
+| `node_modules/spdx-license-ids/index.json` / 3.0.24 | 708 distinct active IDs | parser and spdx-correct's generated fallback groups | `a1012c3c` |
+| `node_modules/spdx-license-ids/deprecated.json` / 3.0.24 | 26 distinct deprecated IDs | parser adds them after the active list, also visible to correction via parser validity; **not** inputs to generation of correction fallback groups | `86c8945a` |
+| `node_modules/spdx-exceptions/index.json` / 2.5.0 | 66 distinct exceptions | parser scanner | `bbb5b183` |
+| `node_modules/spdx-exceptions/deprecated.json` / 2.5.0 | 1, `Nokia-Qt-exception-1.1` | **not loaded** by `scan.js`; negative membership fixture | `9452600e` |
+| `node_modules/spdx-ranges/index.json` / 2.1.1 | 36 arrays, 10 nested equal-rank groups, 143 identifier occurrences, 141 distinct IDs | both spdx-compare (rank tests) and spdx-satisfies (same-family overlap when both have `+`) | `a64106b1` |
+
+Checksum definition: 32-bit FNV-1a of the ASCII bytes of compact `JSON.stringify` of the parsed array, no trailing LF; this checks exact spellings, nesting and order, independent of formatting in the indexed file. Active/deprecated IDs have no overlap; all 734 are disjoint from the 66 loaded exception strings. Every range identifier, including deprecated IDs like `AGPL-1.0`, `GPL-2.0` and `bzip2-1.0.5`, exists in those 734. The only range IDs repeated across families are `MPL-1.0` and `MPL-1.1`; do not merge the two MPL families by transitive closure. No loaded license or exception starts with `WITH`, `AND`, `OR`, `DocumentRef-` or `LicenseRef-`, and all fit the identifier character regex. The corrector's active-ID-only `^(.*)-\d+\.\d+$` grouping yields **93** sole-version fallback pairs after excluding `APL`; copy the full active ID array rather than using a short fallback list. Assumption: snapshot parity targets these exact installed versions, not a reconstruction of whatever dependency resolution existed historically on Node 6/8. No runtime refresh or newer SPDX release should replace these arrays.
+
+#### F-005: test-first parser vectors (derived from indexed code)
+
+`scan.js` scans the whole source before parsing. It skips literal space only, and `read(regex)` uses `.match` against `source.slice(index)` but advances only by the match length, **not** `match.index + length`. String operators must begin exactly at the cursor, yet need no delimiter after their spelling. `parse.js` records explicit `license`, optional `plus`, optional `exception` in that order; for binary nodes use `left`, `conjunction`, `right` in that order. References are kept as a single string property and the ref atom consumes neither plus nor `WITH`. Exact membership is case-sensitive, no canonicalization.
+
+| Parser input | Expected AST or failure |
+|---|---|
+| `3D-Slicer-1.0`, `xkeyboard-config-Zinoviev`, `bzip2-1.0.5` | One `{license:<exact input>}` per string. First two active, third deprecated; include high/low list boundaries and case in the corpus tests. |
+| `MIT WITH LLVM-exception` | `{license:"MIT",exception:"LLVM-exception"}`. Scanner/parser do not require a prescribed license/exception pairing. |
+| `MIT WITH Nokia-Qt-exception-1.1` | ``Error: Unexpected `N` at offset 9``, from the scanner because the deprecated exception table is not loaded. |
+| `MIT WITH GPL-2.0` | Scanner accepts the deprecated **license** token, then parser throws ``Error: Expected exception after `WITH` ``. |
+| `DocumentRef-Local:LicenseRef-X` / `LicenseRef-local` | Respectively `{license:"DocumentRef-Local:LicenseRef-X"}` and `{license:"LicenseRef-local"}`. `LicenseRef-local+` instead leaves an operator unconsumed → `Error: Syntax error`. `LicenseRef-` → `Error: Expected idstring at offset 11`. |
+| ` MIT ORISC ` | `{left:{license:"MIT"},conjunction:"or",right:{license:"ISC"}}`; spaces outside tokens ignored; no delimiter required after `OR`. |
+| `MIT OR ISC OR X11` | Right-associated OR: left `MIT`, right `(ISC or X11)`. `MIT OR ISC AND X11` is left `MIT`, right `(ISC and X11)`. |
+| `GPL-2.0+ WITH Bison-exception-2.2` | `{license:"GPL-2.0",plus:true,exception:"Bison-exception-2.2"}`. `GPL-2.0 +` instead throws scanner ``Error: Space before `+` ``. |
+| `mit` / `MIT\tOR ISC` | Scanner ``Error: Unexpected `m` at offset 0`` / ``Error: Unexpected `<TAB>` at offset 3`` (actual tab between literal backticks). No case folding or general whitespace. `!MIT` is rejected at offset **3** with ``Error: Unexpected `T` at offset 3``: unanchored regex found MIT starting at offset 1 but advanced by only 3; scanner fails on the residual `T` before parser runs. |
+| `(MIT`, `MIT OR )`, `MIT OR`, `(  )`, `DocumentRef-Local:` | Respectively ``Error: Expected `)` ``, `Error: Expected expression`, and for the final three an unchecked null-`type` access at `parseLicenseRef`. Assumption: modern Node/V8 message `TypeError: Cannot read properties of null (reading 'type')`; legacy wording may be `TypeError: Cannot read property 'type' of null`. Do not replace these with `Syntax error`. |
+
+For table-derived tests before implementation, enumerate the complete 734 IDs as standalone license leaves and all 66 exceptions appended after `"MIT WITH "`; also assert that bare exception tokens are not license leaves (`LLVM-exception` alone → `Error: Syntax error`). These are proposed tests derived from dependency code, not additional historical source tests. On F-003 the same valid expressions are returned as original input, not these ASTs, and parser errors are swallowed by the classifier probe. F-005 may instead propagate a parser exception while checking an exclusion.
+
+### SPDX correction and matching
+
+Derived from `node_modules/spdx-correct/index.js` 3.2.0, `node_modules/spdx-satisfies/index.js` 4.0.1, `node_modules/spdx-compare/index.js` 1.0.0; indexed `node_modules/spdx-ranges/index.json` 2.1.1 provides version ordering/cross-series groups. `spdxCorrect` expects nonblank string, throws `Error('Invalid argument. Expected non-empty string.')` for invalid input; returns corrected string or null. Trim then try in order: valid original; valid after trimming off trailing `+`; first valid changed standalone transformation; first valid result of each transposition (validate then try transformations); substring last resort; each transposition then last resort; null. Transposition and substring candidates sort descending search text length then uppercase `localeCompare`. First matching substring uses uppercased **input** and literal search key, without uppercasing search key again. Standalone transformations: uppercase, trim, remove all dots, remove all whitespace, all whitespace → `-`, first `v`→`-`, digit delimiter → `-n`, digit delimiter → `-n.0`, version-marker delimiter → `-n`, same with `.0`, capitalize first char, first `/`→`-`, replace spaced `V` prefix and add `.0` to ending digit, append `-or-later` if contains `3.0` else `-only`, append `only`, terminal digit → `-n.0`, BSD trailing digit to `-n-Clause`, `/(-| )clause(-| )(\d)/` → `-$3-Clause`, Modified/New/Revised BSD → `BSD-3-Clause`, Simplified BSD → `BSD-2-Clause`, Free/Net BSD → `BSD-2-Clause-$1BSD`, Clear BSD → `BSD-3-Clause-Clear`, Old/Original BSD → `BSD-4-Clause`, prepend `CC-`, prepend `CC-` and append `-4.0`, replace Attribution/NonCommercial/NoDerivatives→BY/NC/ND and normalize numeric separator/remove International, same with CC- and -4.0. Strip/trim transformations are tested separately against original per attempt, not pipelined. Exact transposition and fallback data in indexed implementation (see Appendix: Correction data).
+
+Default upgrade only applies to exact whole string: `GPL-1.0, LGPL-1.0, AGPL-1.0, GPL-2.0, LGPL-2.0, AGPL-2.0, LGPL-2.1` append `-only`; `GPL-1.0+, GPL-2.0+, GPL-3.0+, LGPL-2.0+, LGPL-2.1+, LGPL-3.0+, AGPL-1.0+, AGPL-3.0+` replace last `+` with `-or-later`; `GPL-3.0, LGPL-3.0, AGPL-3.0` append `-or-later`; otherwise return unchanged. Thus valid deprecated input can fail the application's equality test. Fixture: `MIT` preserved; BSD disjunction preserved; `Public Domain` → null; `Apache` → Apache-2.0 (substring fallback); `GPL-2.0` → GPL-2.0-only; UNLICENSED → Unlicense; Custom example URL → null. Test comma Apache phrase is in invalid list because corrected `Apache-2.0` differs from input, but exact raw phrase matches before satisfaction.
+
+`spdxSatisfies(first, second)` parses both, normalizes AST: code's `endsWith` is `indexOf(substring) === string.length - 1` (not true suffix check); first branch replaces `'-or-later'` and sets plus, second checks `'-only'` but replaces `'-or-later'` and deletes plus. In ordinary fixture these conditions do not normalize full GPL-2.0-only; preserve implementation, not desired standard. Compare exceptions for exact identity first. Two plain licenses compare exact ID; one plus matches exact or greater/equal `spdx-compare` in same ordered range (same group index counts as equal); both plus match exact or same range. Compare branches: both and → pair straight or swapped with both pairs necessary; first and only → both halves vs other; first or → either vs other; when only second is a branch swap operand roles. Fixture `( MIT OR (0BSD OR BSD-2-Clause OR BSD-3-Clause OR BSD-4-Clause) )` matches MIT, BSD-3-Clause, BSD-2-Clause and `MIT OR ISC`, not ISC, Apache-2.0, GPL-2.0-only or Unlicense. Single GPL IDs corrected on left can differ from GPL tokens inside expressions. Invalid expression uncaught from parser, not converted to false; see exact empty-excluder trace. Risk: deep nonstandard quirks, can’t replace with simple sets or assume modern SPDX model.
+
+#### F-005: test-first range and exclusion vectors (derived from indexed code)
+
+`node_modules/spdx-compare/index.js` parses each operand, requires a `license` own property and uses the ID alone (drops plus/exception for numeric-rank lookup). A compound input to direct `compare.gt/eq/lt` fails with `Error: "<input>" is not a simple license identifier`; no ranges → false even when strings are identical. In each family, lookup is the first position whose string is equal or whose nested group contains the ID (`node_modules/array-find-index/index.js` 1.0.2, native `findIndex` or linear equivalent). For a predicate, return true if **any single family** contains both IDs and satisfies the rank comparison. One plus in spdx-satisfies is symmetric in argument ordering but the plain ID must be at/above the plus ID's rank; both plus need a shared family, irrespective of relative ranks. For valid nonempty IDs neither multi-character suffix can start at `length - 1`; the indexed `endsWith` defect means ordinary `-only` / `-or-later` spellings retain their exact ID and original plus flag. Do not repair them while porting.
+
+| Layer and operands | Expected result and consequence |
+|---|---|
+| compare `gt("Apache-2.0","Apache-1.1")`, `lt("Apache-1.1","Apache-2.0")`; `eq("GPL-2.0","GPL-2.0-only")`; `eq("MIT","MIT")` | `true`, `true`, `true`, `false` respectively. The two GPL IDs share rank 1, MIT is absent from every range. |
+| compare `gt("OLDAP-2.2.2","OLDAP-2.2.1")`; `gt("PHP-3.01","PHP-3.0")`; `gt("MIT OR ISC","MIT")` | `true`, `true`, and `Error: "MIT OR ISC" is not a simple license identifier`; test nested version syntax as data, not semver. |
+| satisfies `("Apache-2.0","Apache-1.1+")`; `("Apache-1.0","Apache-1.1+")`; `("Apache-1.0+","Apache-2.0+")` | `true`, `false`, `true`; latter both-plus requires common family only. |
+| satisfies `("GPL-3.0-only","GPL-2.0+")`; `("GPL-2.0-only","GPL-2.0+")`; plain `("GPL-2.0","GPL-2.0-only")`; plain `("GPL-3.0-only","GPL-2.0-or-later")` | `true`, `true`, `false`, `false`. Rank equivalence applies only in the plus branches; `-or-later` is not implicit plus here. |
+| satisfies `("MPL-2.0+","MPL-1.1+")`, `("MPL-1.1+","MPL-2.0-no-copyleft-exception+")`, `("MPL-2.0+","MPL-2.0-no-copyleft-exception+")` | `true`, `true`, `false`; two overlapping ranges are not one merged family. |
+| satisfies `("MIT+","MIT+")`; `("MIT+","ISC+")`; `("MIT WITH LLVM-exception","MIT")`; `("GPL-2.0+ WITH Bison-exception-2.2","GPL-3.0-only WITH Bison-exception-2.2")` | `true`, `false`, `false`, `true`. Same ID can match without being in a family, but exception comparison is exact first. |
+| satisfies `("MIT AND ISC","ISC AND MIT")`; `("MIT AND ISC","MIT")`; `("MIT AND (ISC OR X11)","(MIT AND ISC) OR (MIT AND X11)")` | `true`, `false`, `false`. The last is logically distributive but this matcher recurses by binary pair shape, not by normal-form equivalence. |
+| correct `GPL-2.0`, `GPL-2.0+`, `"(GPL-2.0+)"`, `Public Domain`, `FSL-1.1-MIT`, `Hippocratic 2.1` | Respectively `GPL-2.0-only`, `GPL-2.0-or-later`, original `"(GPL-2.0+)"`, `null`, original `FSL-1.1-MIT`, and `Hippocratic-2.1` (version separator transform and actual pinned membership). Parenthesizing protects exact-string GPL upgrade here. |
+| App `--exclude 'Apache-1.1+'` on baseline fixture | Valid excluder `( Apache-1.1+ )`; d `Apache*` is trimmed to `Apache`, corrected to `Apache-2.0` then greater-rank tested, so only d is removed. Final licenses of retained rows are not replaced with the corrected form. |
+| App `--exclude 'GPL-2.0+'` on baseline vs `--exclude '(GPL-2.0+)'` | First token fails equality after correction, leaving `(  )`; first record ISC has truthy correction, so parsing `(  )` fails with the null-`type` TypeError and no report. Parenthesized token passes equality, e's `GPL-2.0*` corrects to `GPL-2.0-only` and matches same rank with exactly one plus; only e is removed. |
+| App `--exclude 'BSD'` on baseline; variant where raw manifest array for b is `["BSD-Source-Code","UNKNOWN"]` | BSD union removes baseline b and extra, but not variant b. `BSD-Source-Code` is a valid ID outside the four-member union; UNKNOWN bypass applies to its own array element. Stronger variants `["BSD-3-Clause","UNKNOWN"]` and `["UNKNOWN","BSD-3-Clause"]` **both retain** b: the BSD element sets the match flag, but neither a prior nor a later match undoes the UNKNOWN assignment. In either case only extra is removed; the resulting sequence still starts `@team/a@1.0.0`, `b@1.0.0`, `c@1.0.0` and continues in the original relative order. The original license array is emitted unchanged. |
+| App `--exclude ','` or `--exclude 'Public Domain'` on baseline | First case `String.match` yields null and `.map` throws before sorted scan. Second case invalid literal alone leaves `(  )`; ISC hits the parser as detailed above. Neither exception is a recoverable `Found error` callback. Use malformed/invalid-only examples along with successful historic single-package Public Domain exclusion. |
+
+Suggested table-driven coverage: for each family test registered ranks ascending, equal-rank synonyms, both-plus membership, and comparisons across two disjoint families; include overlapping MPL branches and range IDs found only in the deprecated table. Validate all three loaded scanner tables and the nested range table against counts/checksums before behavior tests. Retain the application tests from `tests/test.js` for `MIT, ISC`, escaped comma, BSD alias, Public Domain and custom file reference. Those tests do not by themselves establish table completeness or general range/exception parity.
+
+### Treeify and terminal formatting
+
+`node_modules/treeify/treeify.js` v1.1.0, derived from code. Accept object/array, recursively enumerates own enumerable keys via `for…in` and `hasOwnProperty`; flags `showValues=true`, `hideFunctions` not set. For empty-string keys `makePrefix` uses `──┐` instead of `─ ` after final/non-final fork. Callback appends one LF for each emitted line. `{foo:{licenses:"MIT"}}` → `└─ foo\n   └─ licenses: MIT\n`; `{}` → `""`; `{foo:[1,2],bar:null}` → `├─ foo\n│  ├─ 0: 1\n│  └─ 1: 2\n└─ bar\n`. Array `[]` as a value has label, no child. No sanitization even when data contains ANSI or LF; a user-schema `hasOwnProperty` key as a string can cause `TypeError: obj.hasOwnProperty is not a function`. Fixture traverses in map order, field order, then array-index order; no root line or header, per-line prefixes and exact summary above. Moderate re-derivation risk.
+
+#### F-001: color capability and parser gate
+
+Evidence: `node_modules/supports-color/index.js` 5.5.0, `node_modules/has-flag/index.js` 3.0.0, `node_modules/chalk/index.js` 2.4.2, `lib/args.js::setDefaults`. `has-flag` uses exact `argv.indexOf(prefix + flag)` in full `process.argv`; prefix is `--` for these flag names. A flag only counts before the **first literal `--`** (not nopt's broader all-dashes terminator). No check that the token is syntactically a flag rather than an option value; no case-folding, abbreviation, `--color false` equals-form rewrite, or shorthand expansion.
+
+`forceColor` starts undefined. Presence of any `--no-color`, `--no-colors`, `--color=false` sets false; otherwise presence of any `--color`, `--colors`, `--color=true`, `--color=always` sets true. Negative wins regardless of argv order; then presence of env `FORCE_COLOR` overrides all of those: `env.FORCE_COLOR.length === 0 || parseInt(env.FORCE_COLOR, 10) !== 0`. Therefore `FORCE_COLOR=''`, `'1'`, `'false'` or `'-1'` sets true, and `'0'` or `'0abc'` sets false. It is not a request for a specific level.
+
+Capability evaluation (first returning row wins; on non-Windows):
+
+| Order | Exact input predicate | Level |
+|---|---|---|
+| 1 | `forceColor === false` | 0 |
+| 2 | Raw `--color=16m`, `--color=full` or `--color=truecolor` | 3 |
+| 3 | Raw `--color=256` | 2 |
+| 4 | `stream && !stream.isTTY && forceColor !== true` | 0 |
+| 5 | `'CI' in env` and any of `TRAVIS`, `CIRCLECI`, `APPVEYOR`, `GITLAB_CI` present, or `env.CI_NAME === 'codeship'` (the provider test is within the CI branch) | 1 |
+| 6 | `'CI' in env` without one of those providers | `min` |
+| 7 | `'TEAMCITY_VERSION' in env` | `/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env.TEAMCITY_VERSION) ? 1 : 0` |
+| 8 | `env.COLORTERM === 'truecolor'` | 3 |
+| 9 | `'TERM_PROGRAM' in env` and `TERM_PROGRAM === 'iTerm.app'` | 3 if `parseInt((env.TERM_PROGRAM_VERSION || '').split('.')[0], 10) >= 3`, else 2 |
+| 10 | `TERM_PROGRAM === 'Apple_Terminal'` | 2 |
+| 11 | `/-256(color)?$/i.test(env.TERM)` | 2 |
+| 12 | `/^screen\|^xterm\|^vt100\|^vt220\|^rxvt\|color\|ansi\|cygwin\|linux/i.test(env.TERM)` (table-escaped pipes, no extra grouping) | 1 |
+| 13 | `'COLORTERM' in env` | 1, even if empty |
+| 14 | `env.TERM === 'dumb'`, or default | `min` |
+
+`min = forceColor ? 1 : 0`; not a universal floor (e.g. low TeamCity version returns 0 even with force true). CI and most environment rules run **after** the non-TTY gate. The source also has a platform-specific Windows branch before CI, outside this scope. Translate level 0 to `false`; otherwise return `{level, hasBasic:true, has256:level>=2, has16m:level>=3}` in that property order. supports-color exposes stdout and stderr results separately at module initialization. Chalk selects `.stdout`, initializes its instance `level` and `enabled = level > 0`, and exposes the same `stdout` result as `chalk.supportsColor`. `setDefaults` fills absent `args.color` with that result (not forced to Boolean); JSON/CSV/Markdown force `args.color=false` regardless of capability. Neither explicit parsed `color=true` nor a report-format suppression mutates the Chalk instance.
+
+Derived examples (Assumption: POSIX, streams/environment exactly as specified and no conflicting inputs):
+
+| Original argv / stream / env | Chalk stdout capability | `args.color` |
+|---|---|---|
+| No color flags; piped stdout; `TERM=xterm-256color`, no `FORCE_COLOR` | `false` (non-TTY gate wins) | `false` |
+| No color flags; TTY; `TERM=xterm-256color`, no earlier env match | `{level:2,hasBasic:true,has256:true,has16m:false}` | same object |
+| No color flags; TTY; `CI='' CIRCLECI='' TERM=xterm-256color` | level 1; env presence counts | level-1 object |
+| Piped stdout; `--color=256`, no force override | level 2 (explicit level before non-TTY) | `true` (nopt does not consume `256` as Boolean) |
+| Piped stdout; `--no-color --color=256`, no force override | `false` (negative wins) | `true` (last parsed `color` value) |
+| Piped stdout; `--color`, `FORCE_COLOR=0` | `false` | `true`; Chalk is still identity and the later key rewrite can delete equal keys |
+| Piped stdout; `--color false` and no earlier env match | level 1 (raw `--color` forces) | `false` (nopt consumes the next token) |
+| Piped stdout; `--json --color=full`, no force override | level 3 | `false` (format suppression) |
+| Piped stdout; `-- --color`, no env override | `false` | `false` |
+
+F-007 style contract: `node_modules/ansi-styles/index.js` 3.2.1 and Chalk's `applyStyle` stringify inputs (`undefined` → `"undefined"`), returning unchanged if disabled, level ≤ 0 or the string is empty. Styles wrap in reverse accumulation order; each replaces existing closing escapes with reopen, closes/reopens across `/\r?\n/g`. ANSI opens/closes (ESC sequences): blue 34/39, dim 2/22, green 32/39, bold 1/22, red 31/39. Fixture no-color means skip calls; color variant `f` → `ESC[1mESC[31mUNLICENSEDESC[39mESC[22m`; scoped key and forced-off behavior above. Moderate risk especially color gating vs policy/exclusion and scoped keys.
+
+`node_modules/debug/src/common.js`, `node_modules/debug/src/node.js` 3.2.7; `node_modules/debuglog/debuglog.js` 1.0.1. Input `DEBUG` split on `[\s,]+`, wildcards `*` → `.*?`, anchored namespace regexes, leading `-` skips before tests of included namespaces. Disabled → no write. Format first argument and namespace; Error coerces to stack or message; `%o` one-line inspect, `%O` multiline. Uncolored `<ISO timestamp> <namespace> <message>\n` (no date if `DEBUG_HIDE_DATE` coerces truthy), colored `  <ANSI color;1m><namespace> <reset>` on each line and `+<elapsed>` suffix; JS console formatting for bound stdout logger, util.format plus LF for stderr logger. `DEBUG_COLORS` coercion yes/on/true/enabled → true, no/off/false/disabled → false, literal null or Number else; defaults stderr TTY; other DEBUG_ options become lower-camel inspect keys. `NODE_DEBUG` resolver and scoped discovery delegated to Node util.debuglog (fallback formats `'%s %d: %s'` stderr). Fixture normal disabled → no extra output; `DEBUG=license-checker:log DEBUG_HIDE_DATE=1 DEBUG_COLORS=no` → `license-checker:log scanning /audit/desk\n` before report; test suite doesn't assert debug prefix. Moderate risk, dynamic dates and debug timing are not report fields.
+
+### F-002: custom JSON and runtime values
+
+`lib/index.js:593–608` is the authoritative F-002 path. `parseJson` returns `new Error('did not specify a path')` for a non-string; otherwise it calls the Node built-in `fs.readFileSync(jsonPath, { encoding: 'utf8' })` and then native `JSON.parse(jsonFileContents)`. `catch (err) { result = err; }` returns the **original Error object**, unchanged. There is no `stat`, BOM stripping, fallback parser, error wrapping, `console.error`, or exit in this function. `init` assigns that value directly to `options.customFormat`; it is not the callback's scan error. `tests/test.js` only checks `instanceof Error` for malformed, missing and null input; it does not check the message, property descriptors, or an EACCES case. The File index does not contain Node's `fs` or V8's native JSON parser. The indexed dependency `node_modules/json-parse-even-better-errors/index.js` recognizes legacy native token/position and unexpected-end patterns, but is on the **package-manifest** path, not this custom config path: its enhanced context, hex escapes, `position`, `code: 'EJSONPARSE'`, and `systemError` do not apply here.
+
+| Input/failing operation | Returned value and message |
+|---|---|
+| Non-string `null` passed directly to `parseJson` | Ordinary `Error`; exact source-defined `.message`: `did not specify a path`. This is distinct from a string path whose valid JSON contents are `null`. |
+| Path `/audit/layout.json` exists but opening it to read is denied | Assumption: on the supported POSIX Node baseline, ordinary system `Error`, `.message` exactly `EACCES: permission denied, open '/audit/layout.json'`; enumerable own keys in insertion order `errno: -13` (number), `code: "EACCES"`, `syscall: "open"`, `path: "/audit/layout.json"`. Standard `message` and `stack` are non-enumerable own properties; `name` is inherited as `Error`. This models an actual denied **open** by an unprivileged process, not merely a mode bit or a failed later I/O operation. `EPERM` is not an alias for EACCES. |
+| Path `/audit/layout.json` missing when opened | Assumption: same baseline, ordinary system `Error`, `.message` exactly `ENOENT: no such file or directory, open '/audit/layout.json'`; same ordered own enumerable keys, with `errno: -2`, `code: "ENOENT"`, `syscall: "open"`, `path: "/audit/layout.json"`. `message`, `stack`, `name` as for denied open. |
+| Readable `tests/config/custom_format_broken.json` | Native `SyntaxError`. First bad token is the single quote starting `'version'`: UTF-16 offset **16** (zero-based), line **3**, column **2** (one-based). Assumption: legacy V8/Node template (historical `.travis.yml` lists Node 6 and 8) gives `Unexpected token ' in JSON at position 16`. Assumption: a modern V8 using its property-after-comma diagnostic gives `Expected double-quoted property name in JSON at position 16 (line 3 column 2)`. The indexed fixture fixes the location; the exact text for an unpinned Node/V8 build is **uncertain**, not normalized by the application. Later errors in this file do not determine the returned error. |
+| Readable config with empty content or just `{` | Native `SyntaxError` at end of input. Assumption: the legacy V8 wording is `Unexpected end of JSON input` (the indexed wrapper checks the `Unexpected end of JSON` prefix). A modern runtime can use more specific wording for an incomplete object; that wording is **uncertain** for an unpinned runtime. Do not suffix `while parsing empty string` or append a position from the indexed wrapper. |
+
+Assumption: for ordinary native `Error`/`SyntaxError`, `message` and `stack` are non-enumerable and `name` is inherited, so the malformed-file `SyntaxError` has `Object.keys(err) = []`, and does **not** create `message`, `name`, `stack`, `position` or `code` report columns. This is a distinction between the retained native `.message` (observable to a JS caller) and an explicit stream write (there is none for these failures). The exact Node/libuv error values and descriptor ordering above are baseline assumptions, not test assertions; different error origins/platforms may have a different `syscall`, missing `path`, or additional enumerable properties. CLI `--customPath` resolves the path first through nopt; direct JS `parseJson('./x')` supplies `'./x'` to `fs` as-is.
+
+**Projection trace on the realistic fixture.** Deny opening `/audit/layout.json` while leaving permission to scan `/audit/desk`. Under the POSIX EACCES shape above, `Object.keys(customFormat)` is `["errno","code","syscall","path"]`. On a regular record whose normalized manifest lacks `errno`, `code` and `syscall`, the truthy number `-13` is a **schema fallback**, not a manifest value; it is copied as number `errno: -13`. Likewise `code` and `syscall` are copied as fallback strings. For a record whose manifest has a truthy value of one of these keys, the usual custom rule applies: a string replaces the fallback, a truthy non-string skips assignment. `path` is neither suppressed nor reported as the inaccessible config path for ordinary resolved records: the custom loop copies normalized package `json.path` if string, and the built-in path write then ensures it is that package path without changing insertion order. For `desk@1.0.0` the EACCES fixture variant's JSON row, in exact field order, is:
+
+```json
+{"licenses":"MIT OR ISC","repository":"https://github.com/org/desk","url":"https://ada.example","publisher":"Ada","email":"ada@example.org","errno":-13,"code":"EACCES","syscall":"open","path":"/audit/desk"}
+```
+
+Changing the same fixture invocation from JSON to CSV yields header `"module name","errno","code","syscall","path"` and desk row `"desk@1.0.0","-13","EACCES","open","/audit/desk"`. Markdown iterates the same four keys in that order. On a malformed config, the expected empty enumerable-key set instead gives the ordinary CSV/Markdown format. In both cases the Error object is still truthy: qualifying license text/copyright extraction runs, normal fields are not suppressed, and successful scan/render has its normal streams and exit. A syntactically valid JSON `null` instead leads to the unchecked access in `include` described above; array/string keys can become ordered custom fields; other primitives usually have no own keys. The baseline fixture file parses to an ordinary ordered map (none of these failure variants apply).
+
+## Feature Slices
+
+| ID | Boundary and main entry points | Depends on | What the next item receives / observable outputs |
 |---|---|---|---|
-| chalk | `^2.4.1` | args capability, policy sentinels, CLI key styling | 2.4.2 |
-| debug | `^3.1.0` | init scan/errors and resolver callback logger | 3.2.7 |
-| mkdirp | `^0.5.1` | CLI report parent and copy dirs | 0.5.6 |
-| nopt | `^4.0.1` | argv, aliases, abbreviations, path conversion | 4.0.3 |
-| read-installed | `~4.0.3` | installed npm graph | 4.0.3 |
-| semver | `^5.5.0` | no direct runtime import in app; used by graph/manifest implementations | 5.7.3 |
-| spdx-correct | `^3.0.0` | exclusion partition and correction | 3.2.0 |
-| spdx-expression-parse | `^3.0.0` | classify and passthrough SPDX | 3.0.1 |
-| spdx-satisfies | `^4.0.0` | exclusion expressions | 4.0.1 |
-| treeify | `^1.1.0` | default tree/summary formatting | 1.1.0 |
+| F-001 | `bin/license-checker` early dispatch + `lib/args.js` parser/defaults; tests/bin-test.js, tests/failOn-test.js, tests/test.js | — | Normalized args, help/version/conflict/comma messages, exit decisions |
+| F-002 | `lib/index.js::parseJson` and customPath assignment in `init`; tests/test.js | F-001 | Exact custom schema/returned Error value |
+| F-003 | `lib/license.js`, `lib/license-files.js`, readme/files/license transformations in `lib/index.js::flatten`; tests/license.js, tests/license-files-test.js, tests/test.js | F-001 | License classification, selected file order and evidence values for records |
+| F-004 | `lib/index.js::init` read options and graph handoff, `flatten`/`include` for package records and field projection; tests/test.js | F-001, F-002, F-003 | Unsorted package record map, paths, data for restrictions |
+| F-005 | `lib/index.js::init` ordering, private/unknown, exclusion/selection/empty and debug callback error; tests/test.js, tests/packages-test.js | F-004 | Ordered restricted map and error value |
+| F-006 | `lib/index.js::init` policy preparation and first violation; tests/test.js, tests/failOn-test.js | F-001, F-005 | Stop before reporting or pass map/error to render |
+| F-007 | `lib/index.js::asTree/print/asSummary/asCSV/asMarkDown/asFiles`, executable callback color/format/destination; tests/test.js, tests/bin-test.js, tests/packages-test.js | F-001, F-002, F-005, F-006 | Exact stdout text, report/copy bytes, errors/warnings, normal termination |
 
-Dev declarations (no installed pins established): `camden.jshint=github:cfjedimaster/brackets-jshint`, `detectionizr=*`, `eslint=^4.19.1`, `format-package-json=^0.2.0`, `git-contributors=^0.2.3`, `github-changes=^1.1.2`, `istanbul=^0.4.3`, `jenkins-mocha=^6.0.0`, `locale=^0.1.0`, `queue=^4.4.2`, `request=^2.85.0`, `rimraf=^2.6.2`. Dev manifest doubles as test scan input; `locale` specifically used for license-file-over-URL scenario, `rimraf` cleans copy test, `jenkins-mocha` runs tests, eslint/istanbul run lint/report, contributor/changelog tools maintain metadata. Additional producer manifests indexed include `read-package-json 2.1.2`, `normalize-package-data 2.5.0`, `abbrev 1.1.1`, `spdx-license-ids 3.0.24`, `spdx-exceptions 2.5.0`, `spdx-compare 1.0.0`, `spdx-ranges 2.1.1`. Exact snapshots for source-test package graph and assorted historical tested dev packages are not present in the index.
+Items listed here are ready to specify; gaps in dependency or historical test environment evidence below are not blockers. No separate blocked item inferred from missing docs. This splits a monolithic `init` by observable responsibility; its own CodeGraphContext call edges and slice-level data dependencies are both recorded.
+
+## Domain Map
+
+Argv → CLI options; optional custom schema → per-field gates/fallbacks and custom columns; installed physical paths + manifests → normalized graph nodes with identity/reachability; graph → package-keyed license records; ordered restricted records → policy result; report format/sink → bytes, file copies and process status.
+
+## Flow Map
+
+### End-to-End Pipeline
+
+1. F-001 parse/default, early help/version/conflict/warning.
+2. F-002 read custom config once, F-006 prepare policy lists.
+3. F-004 invoke resolver, build graph, flatten; F-003 classify evidence and choose license/notice candidates within flatten.
+4. F-005 normalize/sort/select/restrict; F-006 evaluate selected rows and abort or continue.
+5. F-005 propagate callback error; F-007 emits diagnostics, decorates keys, renders and selects sink. No separate dispatch item for this chain.
+
+## Risk Map
+
+* **High:** logical graph vs directory enumeration, realpath cache/hoist, optional/link/dev/peer reachability, scope filtering that prunes descendants, dep depth off-by-one, unstable physical child completion order affecting duplicate selection.
+* **High:** metadata normalized outside application (repository shortcut/URL, author aliases, version, readme-derived description, Error fields treated as config data). Custom schema does not mean “emit only those fields”; native licenses/private/notice have bypass behavior.
+* **High:** SPDX correction/equality/upgrade, tolerant legacy plural arrays, UNKNOWN bypass and invalid empty exclusion expression, unguarded `.indexOf`, sentinel color mixed with list policy, exact classifier branch order. Do not repair quirks during parity migration.
+* **High:** first license file index vs first *regular* file vs file actually supplying classification. Non-file and empty/no-match license can diverge from precedence intuition.
+* **Moderate:** JS own-property order, CSV escaping deliberately absent, newline counts and tree glyph order, `--files --out` and relative copy paths. Debug logs can contaminate stdout (opt-in).
+
+## Open Questions
+
+* Historical development fixtures installed when tests were written differ from the indexed snapshot. Exact missing bytes and evidence-supported assertion-only replacements for the `locale`, `abbrev@1.0.9` and root LICENSE cases are recorded under Source Test Inventory. Do not claim those replacements are recovered originals.
+* F-002 native EACCES/ENOENT errno, property descriptors/order and parser message templates depend on the Node/libuv/V8 runtime. The indexed code establishes passthrough and projection, not the native error constructors; baseline values and variations are labelled above. Inspector formatting across Node versions and sort stability on older runtimes are also not source-tested. This does not block user-visible use cases.
+* Manifest extras/glob and hosted URL cases outside the demonstrated fixture have larger compatibility surfaces than lexical filesystem code; inspect indexed dependency files if the Architect chooses reimplementation. No source test specifies these edge cases.
+
+## Evidence Pointers
+
+CodeGraphContext one-file `File.source` queries, including chunking `lib/index.js`, `tests/test.js` and `CHANGELOG.md`; manifest `package.json` and source readme `README.md` (not the identically named fixture); `CONTAINS` named function list, `CALLS` and source trace for callbacks. Graph paths displayed relative to source repository. Source tests and fixtures mapped in next section, dependency files named in contracts. `CHANGELOG.md` is historical corroboration, not precedence over current source (`v25.0.1` updates README; `v25.0.0` depth and options; `v21.0.0` moves private/unknown ahead of filtering). `scripts/contrib.js` and `lib/stack.js` were read as boundary checks, not target tasks.
+
+## Use Cases
+
+* Invoke help/version or pass normal scan flags (F-001); read a schema for report customization (F-002).
+* Identify installed packages and collect exact inferred/declared license evidence and metadata (F-003/F-004).
+* Restrict to unknowns, omit licenses by rules, choose specific package versions or omit private packages (F-005).
+* Gate a CI run on allowed/forbidden license strings (F-006).
+* Read a default tree or summary, emit CSV/Markdown/JSON, save a report or copy individual license files (F-007).
+
+## App Tasks
+
+Invoke or get usage; resolve local graph; classify evidence; project fields; narrow results; enforce policy; serialize or copy. Flow order is documented separately from dependencies and source placement.
+
+## Requirements Task List
+
+| Task | Requirement / evidence | Slice |
+|---|---|---|
+| R-01 | Parse invocation using source argument rules; apply exact early precedence/messages/status (`lib/args.js`, executable, nopt) | F-001 |
+| R-02 | Preserve custom config order, field gates and values incl. Error shape behavior (`parseJson`, `init`, `include`) | F-002, F-004 |
+| R-03 | Test exact SPDX probe + ordered license guesses and file precedence/copyright rules (`lib/license.js`, `lib/license-files.js`, `flatten`) | F-003 |
+| R-04 | Resolve package metadata and logical graph, flatten and keep first identity, structure records in correct emission order (`init`, `flatten`, dependency contracts) | F-004 |
+| R-05 | Implement exact sort/sentinels/filter precedence/error and reproduce debug boundaries (`init`) | F-005 |
+| R-06 | Trim policy tokens, enforce first exact violation or substring/array match and stderr/exit 1 (`init`) | F-006 |
+| R-07 | Serialize five outputs and route to stdout, report file or raw license files with exact LF/streams (`bin/license-checker`, six helpers) | F-007 |
+
+## Feature-to-Task Mapping
+
+F-001→R-01; F-002→R-02; F-003→R-03; F-004→R-02/R-04; F-005→R-05; F-006→R-06; F-007→R-07. Fixture and source tests below apply across owning items; standalone JS APIs are test seams, not a request for an extra target runtime.
 
 ## Source Test Inventory
 
-Every `it` in indexed `tests/*.js` is listed; assertions are predicates/literals from the test, not invented stronger guarantees. `ROOT = path.join(__dirname,'../')` for JS tests, `ROOT_ABS = path.resolve(ROOT)`. `INIT = checker.init`; helpers `parseAndExclude` and `parseAndFailOn` use `path.join(__dirname, parsePath)`. No fixtures or test installation executed. “root graph” refers to the source repo and its then-installed modules; source test package counts and individual versions are evidence, not properties of every installed graph.
+Paths under `tests/` are graph-verified; `R` below denotes project root (`path.join(__dirname,'../')` from test files). Assertions are examples and are not strengthened silently. JS string literals shown with escapes denote exact input/output characters. A `> -1` or `assert.ok` is not a full-output assertion. Test suites were read, not run.
 
-### Executable tests
+### CLI tests
 
-| File · test name | Inputs and exact assertions | Function / item |
-|---|---|---|
-| `tests/bin-test.js` · should exit 0 | `spawn('node',[bin],{cwd:ROOT,stdio:'ignore'})`; `assert.equal(code,0)` | bin default F-001/F-010 |
-| `tests/failOn-test.js` · should exit 1 if it finds a single license type (MIT) license due to --failOn MIT | same spawn + `['--failOn','MIT']`; `assert.equal(code,1)` | bin/init F-008 |
-| same · should exit 1 if it finds forbidden licenses license due to --failOn MIT;ISC | `['--failOn','MIT;ISC']`; `assert.equal(code,1)` | bin/init F-008 |
-| same · should give warning about commas if --failOn MIT,ISC is provided | `['--failOn','MIT,ISC']`, `stdio:'pipe'`, collect stderr; `assert.equal(stderr.indexOf('--failOn argument takes semicolons as delimeters instead of commas') >= 0,true)` | bin F-008 |
-| `tests/packages-test.js` · should restrict the output to the provided packages | spawnSync root `--json --packages 'readable-stream@1.1.14;y18n@3.2.1'`; `assert.deepEqual(Object.keys(JSON.parse(output.stdout.toString())), restrictedPackages)` i.e. `['readable-stream@1.1.14','y18n@3.2.1']` | bin/init F-007/F-009 |
-| same · should exclude provided excludedPackages from the output | `--json --excludePackages 'readable-stream@1.1.14;spdx-satisfies@4.0.0;y18n@3.2.1'`; `assert.ok(!packages.includes(pkg))` for each of those three | bin/init F-007 |
-| same · should exclude private packages from the output | `--json --excludePrivatePackages`, cwd `tests/fixtures/privateModule`; `assert.equal(packages.length,0)` | bin/init F-007 |
+| File, test name | Item / entry | Input | Assertions |
+|---|---|---|---|
+| `tests/bin-test.js` — should exit 0 | F-001/F-007 executable | `node <R>/bin/license-checker`, cwd R, stdio ignore | `assert.equal(code, 0)` |
+| `tests/failOn-test.js` — should exit 1 if it finds a single license type (MIT) license due to --failOn MIT | F-006 executable | cwd R, `--failOn MIT`, stdio ignore | `assert.equal(code, 1)` |
+| same — should exit 1 if it finds forbidden licenses license due to --failOn MIT;ISC | F-006 executable | cwd R, `--failOn 'MIT;ISC'`, stdio ignore | `assert.equal(code, 1)` |
+| same — should give warning about commas if --failOn MIT,ISC is provided | F-001 executable | cwd R, `--failOn 'MIT,ISC'`, pipe, collect stderr | `stderr.indexOf('--failOn argument takes semicolons as delimeters instead of commas') >= 0` equals `true` |
+| `tests/packages-test.js` — should restrict the output to the provided packages | F-005 executable | cwd R, `--json --packages 'readable-stream@1.1.14;y18n@3.2.1'` | parsed stdout `Object.keys` deep-equal `['readable-stream@1.1.14','y18n@3.2.1']`; commented spdx item not included |
+| same — should exclude provided excludedPackages from the output | F-005 executable | cwd R, `--json --excludePackages 'readable-stream@1.1.14;spdx-satisfies@4.0.0;y18n@3.2.1'` | every listed pkg `assert.ok(!packages.includes(pkg))` |
+| same — should exclude private packages from the output | F-005 executable | cwd `tests/fixtures/privateModule`, `--json --excludePrivatePackages` | parsed keys `packages.length` equals `0` |
 
-### Filename unit tests (`tests/license-files-test.js`, F-004)
+### `tests/license-files-test.js` — `license files detector` (F-003, licenseFiles export)
 
-All assertions are `assert.deepEqual(licenseFiles(input), expected)` unless noted.
-
-| Test name | Exact input → asserted value |
+| Test | Input → exact expected |
 |---|---|
-| should export a function | `assert.equal(typeof licenseFiles, 'function')` |
-| no files | `[] → []` |
-| no license files | `['.gitignore','.travis.yml','TODO'] → []` |
-| one license candidate | `['LICENSE','.gitignore','src'] → ['LICENSE']` |
-| multiple license candidates detected in the right order | `['COPYING','.gitignore','LICENCE','LICENSE','src','README'] → ['LICENSE','LICENCE','COPYING','README']` |
-| extensions have no effect | `['LICENCE.txt','.gitignore','src'] → ['LICENCE.txt']` |
-| lower/upper case has no effect | `['LiCeNcE','.gitignore','src'] → ['LiCeNcE']` |
-| LICENSE-MIT gets matched | `['LICENSE','.gitignore','LICENSE-MIT','src'] → ['LICENSE','LICENSE-MIT']` |
-| only the first LICENSE-* file gets matched | `['license-foobar.txt','.gitignore','LICENSE-MIT'] → ['license-foobar.txt']` |
+| should export a function | `typeof licenseFiles` equals `'function'` |
+| no files | `[]` → `[]` |
+| no license files | `['.gitignore','.travis.yml','TODO']` → `[]` |
+| one license candidate | `['LICENSE','.gitignore','src']` → `['LICENSE']` |
+| multiple license candidates detected in the right order | `['COPYING','.gitignore','LICENCE','LICENSE','src','README']` → `['LICENSE','LICENCE','COPYING','README']` |
+| extensions have no effect | `['LICENCE.txt','.gitignore','src']` → `['LICENCE.txt']` |
+| lower/upper case has no effect | `['LiCeNcE','.gitignore','src']` → `['LiCeNcE']` |
+| LICENSE-MIT gets matched | `['LICENSE','.gitignore','LICENSE-MIT','src']` → `['LICENSE','LICENSE-MIT']` |
+| only the first LICENSE-* file gets matched | `['license-foobar.txt','.gitignore','LICENSE-MIT']` → `['license-foobar.txt']` |
 
-### Classifier unit tests (`tests/license.js`, F-004)
+### `tests/license.js` — `license parser` (F-003, license export)
 
-Inputs below are JS string literals (`\n` is an actual LF at runtime). Each arrow is `assert.equal(license(input),expected)`, or `assert.notEqual` where `≠` shown.
-
-| Test name | Exact input and asserted value |
+| Test | Input → exact asserted value(s); `≠` denotes assert.notEqual |
 |---|---|
-| should export a function | `assert.equal(typeof license,'function')` |
-| undefined check | `undefined → 'Undefined'` |
-| MIT check | `'asdf\nasdf\nasdf\nPermission is hereby granted, free of charge, to any' → 'MIT*'` |
-| MIT word check | `'asdf\nasdf\nMIT\nasdf\n' → 'MIT*'` |
-| Non-MIT word check | `'prefixMIT\n' ≠ 'MIT*'` |
-| GPL word check | `'GNU GENERAL PUBLIC LICENSE \nVersion 1, February 1989' → 'GPL-1.0*'`; `'GNU GENERAL PUBLIC LICENSE \nVersion 2, June 1991' → 'GPL-2.0*'`; `'GNU GENERAL PUBLIC LICENSE \nVersion 3, 29 June 2007' → 'GPL-3.0*'` |
-| Non-GPL word check | `'preGNU GENERAL PUBLIC LICENSE \nVersion 1, February 1989' ≠ 'GPL-1.0*'`; `'preGNU GENERAL PUBLIC LICENSE \nVersion 2, June 1991' ≠ 'GPL-2.0*'`; `'preGNU GENERAL PUBLIC LICENSE \nVersion 3, 29 June 2007' ≠ 'GPL-3.0*'` |
-| LGPL word check | `'GNU LIBRARY GENERAL PUBLIC LICENSE\nVersion 2, June 1991' → 'LGPL-2.0*'`; `'GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999' → 'LGPL-2.1*'`; `'GNU LESSER GENERAL PUBLIC LICENSE \nVersion 3, 29 June 2007' → 'LGPL-3.0*'` |
-| BSD check | `'asdf\nRedistribution and use in source and binary forms, with or without\nasdf\n' → 'BSD*'` |
-| BSD-Source-Code check | `'asdf\nRedistribution and use of this software in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\nasdf\n' → 'BSD-Source-Code*'` |
-| BSD word check | `'asdf\nasdf\nBSD\nasdf\n' → 'BSD*'` |
-| Non-BSD word check | `'prefixBSD\n' ≠ 'BSD*'` |
-| Apache word check | `'asdf\nasdf\nApache License\nasdf\n' → 'Apache*'` |
-| Non-Apache word check | `'prefixApache License\n' ≠ 'Apache*'` |
-| WTF check | `'DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE' → 'WTFPL*'` |
-| WTF word check | `'asdf\nasdf\nWTFPL\nasdf\n' → 'WTFPL*'` |
-| Non-WTF word check | `'prefixWTFPL\n' ≠ 'WTFPL*'` |
-| ISC check | `'asdfasdf\nThe ISC License\nasdfasdf' → 'ISC*'` |
-| Non-ISC word check | `'prefixISC\n' ≠ 'ISC*'` |
-| ISC word check | `'asdf\nasdf\nISC\nasdf\n' → 'ISC*'` |
-| CC0-1.0 word check | `'The person who associated a work with this deed has dedicated the work to the public domain by waiving all of his or her rights to the work worldwide under copyright law, including all related and neighboring rights, to the extent allowed by law.\n\nYou can copy, modify, distribute and perform the work, even for commercial purposes, all without asking permission.\n' → 'CC0-1.0*'` |
+| should export a function | `typeof license` = `'function'` |
+| undefined check | `undefined` → `'Undefined'` |
+| MIT check | `'asdf\nasdf\nasdf\nPermission is hereby granted, free of charge, to any'` → `'MIT*'` |
+| MIT word check | `'asdf\nasdf\nMIT\nasdf\n'` → `'MIT*'` |
+| Non-MIT word check | `'prefixMIT\n'` ≠ `'MIT*'` |
+| GPL word check | `'GNU GENERAL PUBLIC LICENSE \nVersion 1, February 1989'` → `'GPL-1.0*'`; `'GNU GENERAL PUBLIC LICENSE \nVersion 2, June 1991'` → `'GPL-2.0*'`; `'GNU GENERAL PUBLIC LICENSE \nVersion 3, 29 June 2007'` → `'GPL-3.0*'` |
+| Non-GPL word check | same three inputs prefixed `pre` → respectively ≠ `'GPL-1.0*'`, `'GPL-2.0*'`, `'GPL-3.0*'` |
+| LGPL word check | `'GNU LIBRARY GENERAL PUBLIC LICENSE\nVersion 2, June 1991'` → `'LGPL-2.0*'`; `'GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999'` → `'LGPL-2.1*'`; `'GNU LESSER GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007'` → `'LGPL-3.0*'` |
+| BSD check | `'asdf\nRedistribution and use in source and binary forms, with or without\nasdf\n'` → `'BSD*'` |
+| BSD-Source-Code check | `'asdf\nRedistribution and use of this software in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\nasdf\n'` → `'BSD-Source-Code*'` |
+| BSD word check | `'asdf\nasdf\nBSD\nasdf\n'` → `'BSD*'` |
+| Non-BSD word check | `'prefixBSD\n'` ≠ `'BSD*'` |
+| Apache word check | `'asdf\nasdf\nApache License\nasdf\n'` → `'Apache*'` |
+| Non-Apache word check | `'prefixApache License\n'` ≠ `'Apache*'` |
+| WTF check | `'DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE'` → `'WTFPL*'` |
+| WTF word check | `'asdf\nasdf\nWTFPL\nasdf\n'` → `'WTFPL*'` |
+| Non-WTF word check | `'prefixWTFPL\n'` ≠ `'WTFPL*'` |
+| ISC check | `'asdfasdf\nThe ISC License\nasdfasdf'` → `'ISC*'` |
+| Non-ISC word check | `'prefixISC\n'` ≠ `'ISC*'` |
+| ISC word check | `'asdf\nasdf\nISC\nasdf\n'` → `'ISC*'` |
+| CC0-1.0 word check | `'The person who associated a work with this deed has dedicated the work to the public domain by waiving all of his or her rights to the work worldwide under copyright law, including all related and neighboring rights, to the extent allowed by law.\n\nYou can copy, modify, distribute and perform the work, even for commercial purposes, all without asking permission.\n'` → `'CC0-1.0*'` |
 | Public Domain check | `'Public Domain'`, `'public domain'`, `'Public domain'` → `'Public Domain'` each |
-| License at URL check | `'http://example.com/foo'` and `'See license at http://example.com/foo'` → `'Custom: http://example.com/foo'`; `'https://example.com/foo' → 'Custom: https://example.com/foo'` |
+| License at URL check | `'http://example.com/foo'` and `'See license at http://example.com/foo'` → `'Custom: http://example.com/foo'`; `'https://example.com/foo'` → `'Custom: https://example.com/foo'` |
 | License at file check | `'See license in LICENSE.md'`, `'SEE LICENSE IN LICENSE.md'` → `'Custom: LICENSE.md'` each |
-| Check for null | `'this is empty, hi' → null` |
-| SPDX licenses / should parse a basic SPDX license | `'MIT'`, `'LGPL-2.0'`, `'Apache-2.0'`, `'BSD-2-Clause'` each → input unchanged |
-| SPDX licenses / should parse more complicated license expressions | `'(GPL-2.0+ WITH Bison-exception-2.2)'`, `'LGPL-2.0 OR (ISC AND BSD-3-Clause+)'`, `'Apache-2.0 OR ISC OR MIT'` each → input unchanged |
+| Check for null | `'this is empty, hi'` → `null` |
+| SPDX licenses / should parse a basic SPDX license | `'MIT'`, `'LGPL-2.0'`, `'Apache-2.0'`, `'BSD-2-Clause'` → equal input each |
+| SPDX licenses / should parse more complicated license expressions | `'(GPL-2.0+ WITH Bison-exception-2.2)'`, `'LGPL-2.0 OR (ISC AND BSD-3-Clause+)'`, `'Apache-2.0 OR ISC OR MIT'` → equal input each |
 
-### Main integration and helper tests (`tests/test.js`)
+### `tests/test.js` — main tests
 
-**F-002 TC-001 / TC-010 runner-dependent customPath invocation.** The source test appends exactly `["--customPath","./customFormatExample.json"]` to the **running test process's existing** `process.argv`. It calls `args.parse()` (not `raw`), then overrides `args.start = path.join(__dirname, '../')`, pops only the two appended tokens from process argv, and passes the parsed object to `checker.init`. `init` synchronously adds `customFormat = parseJson(options.customPath)` if that argument survived parsing. The callback reads the reference format independently with `path.join(__dirname,'./../customFormatExample.json')`, not with the parser's resolved path. The file text is tested with `assert.notEqual(customFormatContent, undefined)` and `assert.notEqual(customFormatContent, null)`; for every observed record and reference-format key the test uses `assert.notEqual(filtered[licenseItem][definedItem], 'undefined')` (the string, **not** JS undefined). It asserts neither raw metadata nor parsed path/color/cwd, no result contents or cardinality, and no callback success/error value. `package.json`'s `jenkins-mocha ./tests/*.js` script is launch intent, not the actual process argv observed inside the runner; shell glob expansion, wrapper/runner mutation of argv, cwd, run path, Chalk's initial environment/TTY and installed graph are not fixed by this test. The separate `args.defaults` test comparing `start` to `ROOT_ABS` supports a root-cwd suite assumption, but does not capture TC-001 runner argv.
+Group names in parentheses disambiguate repeated assertions. Default start is R when described as local; `D` denotes `{name:'<<Default Name>>',description:'<<Default Description>>',pewpew:'<<Should Never be set>>'}`.
 
-Let `A` be the preexisting runner tail (`process.argv.slice(2)`), `C` its cwd, `R` the source root, and `K` the Chalk capability value at dependency load. In all environments `raw().argv.original` during the call **would** be `A.concat(['--customPath','./customFormatExample.json'])`; `cooked` and `remain` depend on the token pass over that full tail, and TC-001 never retains any of these arrays. If `A` reaches its end without termination or swallowing the appended flag (e.g. no open Path option at the end), the last `customPath` wins and resolves to `path.resolve(C,'./customFormatExample.json')`; this equals the independent reference path if `C=R`. `A` may also contribute arbitrary parsed options; a prior `--` instead leaves the appended pair in `remain`, and an outstanding `--out` can consume `"--customPath"` as a filename. Do not recover invented values for `A`, `C`, `K`, or the final record graph.
-
-**Deterministic reconstruction under explicit inputs, not a purported capture or stronger source assertion.** Source-root path `/fixture`, test directory `/fixture/tests`, cwd `/fixture`, preexisting process argv `["/node","/runner","./tests/test.js"]`, no debug, Chalk supportsColor `false` (e.g. forced off before module load). Immediately after push:
-
-```text
-process.argv = ["/node","/runner","./tests/test.js","--customPath","./customFormatExample.json"]
-raw data = {customPath:"/fixture/customFormatExample.json"}
-argv.remain   = ["./tests/test.js"]
-argv.cooked   = ["./tests/test.js","--customPath","./customFormatExample.json"]
-argv.original = ["./tests/test.js","--customPath","./customFormatExample.json"]
-argv.toString() = "\"./tests/test.js\" \"--customPath\" \"./customFormatExample.json\""
-parse result = {customPath:"/fixture/customFormatExample.json",color:false,start:"/fixture",relativeLicensePath:false,direct:Infinity}
-init input after explicit assignment and the two pops = {customPath:"/fixture/customFormatExample.json",color:false,start:"/fixture/",relativeLicensePath:false,direct:Infinity}
-```
-
-In the example `/fixture/` is the Unix `path.join(__dirname,'../')` result with trailing separator, not the `process.cwd()` default. `parseJson` adds the object from `customFormatExample.json` during `init`; it is not part of nopt output. Keep `Infinity` numeric, not a JSON string or null. For **F-001's different TC-001** (`tests/bin-test.js`), spawn explicitly sets root cwd and ignores stdio, passes only the script path to `node`, and does not specify env: child/user argv tail after slot 2 is empty, raw data `{}`, metadata arrays empty, then `parse` produces `{color:K,start:process.cwd(),relativeLicensePath:false,direct:Infinity}`. Neither Node executable selected by PATH, inherited env, nor concrete root location is pinned by that test; its sole assertion remains code `0`. Ignored stdout is not evidence that the CLI emitted no text.
-
-| Group / test name | Input and asserted behavior | Function/item |
+| Test name (group when needed) | Input / item and symbol | Assertions |
 |---|---|---|
-| should load init | `assert.equal(typeof checker.init,'function')` | init F-005 |
-| should load print | `assert.equal(typeof checker.print,'function')` | print F-009 |
-| should parse local with unknown / and give us results | INIT root, no `unknown` despite group title; `assert.equal(Object.keys(output).length > 70,true)` and `assert.equal(output['abbrev@1.0.9'].licenses,'ISC')` | init F-005/F-006 |
-| same / and convert to CSV | same root output, `asCSV`; line 0 `'"module name","license","repository"'`, line 1 `'"abbrev@1.0.9","ISC","https://github.com/isaacs/abbrev-js"'` | asCSV F-009 |
-| same / and convert to MarkDown | same root output, `asMarkDown`; line 0 `'[abbrev@1.0.9](https://github.com/isaacs/abbrev-js) - ISC'` | asMarkDown F-009 |
-| should parse local with unknown and custom format / and give us results | INIT root + format `{'name':'<<Default Name>>','description':'<<Default Description>>','pewpew':'<<Should Never be set>>'}` (no unknown flag); `assert.ok(Object.keys(output).length > 70)`; abbrev `.description` equals `"Like ruby's abbrev module, but in js"` | flatten F-006 |
-| same / and convert to CSV | `asCSV(output,format)`; line 0 `'"module name","name","description","pewpew"'`; line 1 `"abbrev@1.0.9","abbrev","Like ruby's abbrev module, but in js","<<Should Never be set>>"` | asCSV F-009 |
-| same / and convert to CSV with component prefix | `asCSV(output,format,"main-module")`; line 0 `'"component","module name","name","description","pewpew"'`; line 1 `"main-module","abbrev@1.0.9","abbrev","Like ruby's abbrev module, but in js","<<Should Never be set>>"` | asCSV F-009 |
-| same / and convert to MarkDown | `asMarkDown(output,format)`; line 0 `' - **[abbrev@1.0.9](https://github.com/isaacs/abbrev-js)**'` | asMarkDown F-009 |
-| should parse local without unknown / should give us results | INIT root + `unknown:true` (despite group title); `assert.ok(output)` and `assert.ok(Object.keys(output).length > 20)` | init F-007 |
-| should parse local with unknown and excludes / should exclude MIT and ISC licensed modules from results | `parseAndExclude('../',"MIT, ISC",result)` (no unknown option); `assert.ok(excluded)` iff no truthy `.licenses === "MIT"` or `"ISC"` | init F-007 |
-| should parse local with excludes containing commas / should exclude a license with a comma from the list | start `./fixtures/excludeWithComma`, exclude `"Apache License\\, Version 2.0"`; `assert.ok(excluded)` iff no truthy `.licenses === "Apache License, Version 2.0"` | init F-007 |
-| should parse local with BSD excludes / should exclude BSD-3-Clause | start `./fixtures/excludeBSD`, exclude `"BSD"`; `assert.ok(excluded)` iff no truthy `.licenses === "BSD-3-Clause"` | init F-007 |
-| should parse local with Public Domain excludes / should exclude Public Domain | start `./fixtures/excludePublicDomain`, exclude `"Public Domain"`; `assert.ok(excluded)` iff no truthy `.licenses === "Public Domain"` | init F-007 |
-| should not exclude Custom if not specified in excludes / should exclude Public Domain | actually `./fixtures/custom-license-file`, exclude `"MIT"`; `assert.ok(!excluded)` iff truthy `.licenses === "Custom: MY-LICENSE.md"` exists | init F-007 |
-| should exit on given list of onlyAllow licenses / should exit on non MIT and ISC licensed modules from results | stub `process.exit` sets `exitCode` (initialized 0); INIT root `onlyAllow:"MIT; ISC"`; `assert.equal(result.exitCode,1)` | init F-008 |
-| should exit on single onlyAllow license / should exit on non ISC licensed modules from results | same stub, `onlyAllow:"ISC"`; exitCode `1` | init F-008 |
-| should not exit on complete list / should not exist if list is complete | same stub, root `onlyAllow` exact string shown below; exitCode `0` | init F-008 |
-| should exit on given list of failOn licenses / should exit on Apache License, Version 2.0 licensed modules from results | same stub, root `failOn:"Apache License, Version 2.0"`; exitCode `1` | init F-008 |
-| should exit on given list of failOn licenses / should exit on MIT and ISC licensed modules from results | same stub, root `failOn:"MIT; ISC"`; exitCode `1` | init F-008 |
-| should exit on single failOn license / should exit on ISC licensed modules from results | same stub, root `failOn:"ISC"`; exitCode `1` | init F-008 |
-| should parse local and handle private modules / should reconise private modules | INIT `./fixtures/privateModule`, no private flag; `assert.ok(privateModule)` iff a truthy license has `.indexOf("UNLICENSED") >= 0` | init F-007 |
-| should treat license file over custom urls / should recognise a custom license at a url | INIT `../node_modules/locale`; first item `.licenses === 'MIT*'` | flatten F-006 |
-| should treat URLs as custom licenses / should recognise a custom license at a url | INIT `./fixtures/custom-license-url`; `assert.ok(foundCustomLicense)` iff `.licenses === "Custom: http://example.com/dummy-license"` | flatten F-006 |
-| should treat file references as custom licenses / should recognise a custom license in a file | INIT `./fixtures/custom-license-file`; `assert.ok(foundCustomLicense)` iff `.licenses === "Custom: MY-LICENSE.md"` | flatten F-006 |
-| error handler / should init without errors | INIT root, `development:true`; `assert.equal(err,null)` | init F-005/F-007 |
-| error handler / should init with errors (npm packages not found) | INIT `{start:'C:\\'}`; `assert.ok(util.isError(err))` | init F-005/F-007 |
-| should parse with args / should handle undefined | `args.defaults(undefined)` → `result.color == chalk.supportsColor`, `result.start == ROOT_ABS` (`assert.equal`) | setDefaults F-002 |
-| same / should handle color undefined | `args.defaults({color:undefined,start:ROOT_ABS})`; same two exact comparisons | setDefaults F-002 |
-| same / should handle direct undefined | `args.defaults({direct:undefined,start:ROOT_ABS})`; `assert.equal(result.direct,Infinity)`, `assert.equal(result.start,ROOT_ABS)` | setDefaults F-002 |
-| same / should handle direct true | `args.defaults({direct:true,start:ROOT_ABS})`; direct `0`, start `ROOT_ABS` | setDefaults F-002 |
-| same / should disable color on json | `args.defaults({color:undefined,start:ROOT_ABS,json:true})`; only assertion `assert.equal(result.start,ROOT_ABS)` | setDefaults F-002 |
-| same / should disable color on markdown | same with `markdown:true`; only start asserted | setDefaults F-002 |
-| same / should disable color on csv | same with `csv:true`; only start asserted | setDefaults F-002 |
-| same / should disable color on summary | same with `summary:true`; only start asserted | setDefaults F-002 |
-| custom formats / should create a custom format using customFormat successfully | INIT root with name/description/pewpew format above; for each item `assert.notEqual(d[item].name,undefined)`, same for `.description` and `.pewpew`; `assert.equal(d[item].pewpew,'<<Should Never be set>>')` | flatten F-006 |
-| custom formats / should create a custom format using customPath | push argv `--customPath ./customFormatExample.json`, parse, set start root, pop argv, INIT; read example text `assert.notEqual(customFormatContent,undefined)` and `null`; for every record and format key `assert.notEqual(filtered[licenseItem][definedItem],'undefined')` (string literal, not undefined value) | parse/parseJson/flatten F-002/F-003/F-006 |
-| should output the module location / as absolute path | INIT root; each `output[key].path.substr(0,ROOT.length) == ROOT` | flatten F-006 |
-| should output the location of the license files / as absolute paths | INIT root; for each `dep.licenseFile !== undefined`, prefix of length `ROOT.length` equals `ROOT` | flatten F-006 |
-| same / as relative paths when using relativeLicensePath | INIT root with `relativeLicensePath:true`; for each present `.licenseFile`, `assert.notEqual(dep.licenseFile.substr(0,1),"/")` | flatten F-006 |
-| handle copytight statement / should output copyright statements when configured in custom format | INIT root `customFormat:{copyright:'',email:false,licenseFile:false,licenseText:false,publisher:false}`; `assert(output.hasOwnProperty('abbrev@1.0.9'),'Check if the expected package still exists.')`; `assert.equal(output['abbrev@1.0.9'].copyright,'Copyright (c) Isaac Z. Schlueter and Contributors')` | flatten F-006 |
-| should only list UNKNOWN or guessed licenses successful / so we check if there is no license with a star or UNKNOWN found | INIT root + `onlyunknown:true`; `assert.ok(onlyStarsFound)` iff every record truthy licenses and `.indexOf('UNKNOWN') !== -1` or `.indexOf('*') !== -1` | init F-007 |
-| should only list UNKNOWN or guessed licenses with errors (argument missing) / so we check if there is no license with a star or UNKNOWN found | INIT root + `production:true` but not `onlyunknown`; `assert.equal(onlyStarsFound,false)` using same predicate | init F-005/F-007 |
-| should export / print a tree | `checker.print([{}])`, stub console.log, `assert.ok(data)` and `assert.ok(data.indexOf('└─') > -1)` | print/asTree F-009 |
-| same / a tree | `checker.asTree([{}])`; same two assertions | asTree F-009 |
-| same / as csv | `asCSV({foo:{licenses:'MIT',repository:'/path/to/foo'}})`; `assert.ok(data)` and substring `'"foo","MIT","/path/to/foo"'` index > −1 | asCSV F-009 |
-| same / as csv with partial data | `asCSV({foo:{}})`; `assert.ok(data)` and substring `'"foo","",""'` index > −1 | asCSV F-009 |
-| same / as markdown | `asMarkDown({foo:{licenses:'MIT',repository:'/path/to/foo'}})`; `assert.ok(data)` and substring `'[foo](/path/to/foo) - MIT'` index > −1 | asMarkDown F-009 |
-| same / as summary | `asSummary({foo:{licenses:'MIT',repository:'/path/to/foo'}})`; `assert.ok(data)` and substring `'└─'` index > −1 | asSummary F-009 |
-| same / as files | `asFiles({foo:{licenses:'MIT',repository:'/path/to/foo',licenseFile:path.join(__dirname,'../LICENSE')},bar:{licenses:'MIT'}},path.join(require('os').tmpdir(),'lc'))`; `assert.equal('foo-LICENSE.txt',files[0])`; rimraf cleanup | asFiles F-010 |
-| json parsing / should parse json successfully (File exists + was json) | `parseJson('./tests/config/custom_format_correct.json')`; `assert.notEqual(json,undefined)`, `assert.notEqual(json,null)`, `assert.equal(json.licenseModified,'no')`, `assert.ok(json.licenseText)` | parseJson F-003 |
-| json parsing / should parse json with errors (File exists + no json) | `parseJson('./tests/config/custom_format_broken.json')`; `assert.ok(json instanceof Error)` | parseJson F-003 |
-| json parsing / should parse json with errors (File not found) | `parseJson('./NotExitingFile.json')`; `assert.ok(json instanceof Error)` | parseJson F-003 |
-| json parsing / should parse json with errors (null passed) | `parseJson(null)`; `assert.ok(json instanceof Error)` | parseJson F-003 |
+| should load init | F-004 `typeof checker.init` | `'function'` |
+| should load print | F-007 `typeof checker.print` | `'function'` |
+| and give us results (should parse local with unknown) | F-004 init, R, no `unknown` despite group title | `Object.keys(output).length > 70` equals `true`; `output['abbrev@1.0.9'].licenses` equals `'ISC'` |
+| and convert to CSV (same group) | F-007 asCSV from that map | `'"module name","license","repository"'` at LF index 0; `'"abbrev@1.0.9","ISC","https://github.com/isaacs/abbrev-js"'` at 1 |
+| and convert to MarkDown (same) | F-007 asMarkDown | `'[abbrev@1.0.9](https://github.com/isaacs/abbrev-js) - ISC'` at 0 |
+| and give us results (should parse local with unknown and custom format) | F-002/F-004 init R with customFormat D | `assert.ok(Object.keys(output).length > 70)`; abbrev description `"Like ruby's abbrev module, but in js"` |
+| and convert to CSV (custom) | F-007 asCSV map and D | `'"module name","name","description","pewpew"'`; `'"abbrev@1.0.9","abbrev","Like ruby\'s abbrev module, but in js","<<Should Never be set>>"'` at 0,1 |
+| and convert to CSV with component prefix | F-007 above + `'main-module'` | `'"component","module name","name","description","pewpew"'`; `'"main-module","abbrev@1.0.9","abbrev","Like ruby\'s abbrev module, but in js","<<Should Never be set>>"'` at 0,1 |
+| and convert to MarkDown (custom) | F-007 asMarkDown map and D | `' - **[abbrev@1.0.9](https://github.com/isaacs/abbrev-js)**'` at 0 |
+| should give us results (should parse local without unknown) | F-004/F-005 init R `unknown:true` despite group label | `assert.ok(output)` and `assert.ok(Object.keys(output).length > 20)` |
+| should exclude MIT and ISC licensed modules from results | F-005 init R `exclude:"MIT, ISC"` | `assert.ok(excluded)` where no truthy license equals `"MIT"` or `"ISC"` |
+| should exclude a license with a comma from the list | F-005 init `tests/fixtures/excludeWithComma` `exclude:"Apache License\\, Version 2.0"` | `assert.ok(excluded)` where no truthy license equals `"Apache License, Version 2.0"` |
+| should exclude BSD-3-Clause | F-005 init `tests/fixtures/excludeBSD`, `exclude:"BSD"` | `assert.ok(excluded)` where no truthy license equals `"BSD-3-Clause"` |
+| should exclude Public Domain (should parse local with Public Domain excludes) | F-005 init `tests/fixtures/excludePublicDomain`, `exclude:"Public Domain"` | `assert.ok(excluded)` where no truthy license equals `"Public Domain"` |
+| should exclude Public Domain (should not exclude Custom if not specified in excludes) | F-005 init `tests/fixtures/custom-license-file`, `exclude:"MIT"` | `assert.ok(!excluded)` where `excluded` becomes false on exact `"Custom: MY-LICENSE.md"` |
+| should exit on non MIT and ISC licensed modules from results | F-006 init R `onlyAllow:"MIT; ISC"` | stub process.exit sets result, `assert.equal(result.exitCode, 1)` |
+| should exit on non ISC licensed modules from results | F-006 init R `onlyAllow:"ISC"` | `assert.equal(result.exitCode, 1)` |
+| should not exist if list is complete | F-006 init R `onlyAllow` exact list below | `assert.equal(result.exitCode, 0)` |
+| should exit on Apache License, Version 2.0 licensed modules from results | F-006 init R `failOn:"Apache License, Version 2.0"` | `assert.equal(result.exitCode, 1)` |
+| should exit on MIT and ISC licensed modules from results | F-006 init R `failOn:"MIT; ISC"` | `assert.equal(result.exitCode, 1)` |
+| should exit on ISC licensed modules from results | F-006 init R `failOn:"ISC"` | `assert.equal(result.exitCode, 1)` |
+| should reconise private modules | F-005 init `tests/fixtures/privateModule` without flag | `assert.ok(privateModule)` where some truthy license `.indexOf("UNLICENSED") >=0` |
+| should recognise a custom license at a url (should treat license file over custom urls) | F-003/F-004 init start historically installed `locale` under source `node_modules` (manifest/content not indexed) | first output row `item.licenses` equals `'MIT*'` |
+| should recognise a custom license at a url (should treat URLs as custom licenses) | F-003/F-004 init `tests/fixtures/custom-license-url` | `assert.ok(foundCustomLicense)` if any exact `"Custom: http://example.com/dummy-license"` |
+| should recognise a custom license in a file | F-003/F-004 init `tests/fixtures/custom-license-file` | `assert.ok(foundCustomLicense)` if any exact `"Custom: MY-LICENSE.md"` |
+| should init without errors | F-004 init R `development:true` | `assert.equal(err, null)` |
+| should init with errors (npm packages not found) | F-004/F-005 init `start:'C:\\'` | `assert.ok(util.isError(err))`; on POSIX this string is just typically nonexistent |
+| should handle undefined | F-001 args.defaults `undefined` | result.color equals `chalk.supportsColor`; result.start equals `path.resolve(path.join(__dirname,'../'))` |
+| should handle color undefined | F-001 defaults `{color:undefined,start:path.resolve(R)}` | same two assertions |
+| should handle direct undefined | F-001 defaults `{direct:undefined,start:path.resolve(R)}` | result.direct equals `Infinity`, start equals resolved R |
+| should handle direct true | F-001 defaults `{direct:true,start:path.resolve(R)}` | result.direct equals `0`, start equals resolved R |
+| should disable color on json; should disable color on markdown; should disable color on csv; should disable color on summary | F-001 four tests each defaults `{color:undefined,start:path.resolve(R),[type]:true}` | result.start equals resolved R only; none assert color |
+| should create a custom format using customFormat successfully | F-002/F-004 init R D | each `d[item].name`, `.description`, `.pewpew` `assert.notEqual(..., undefined)` and `.pewpew` equals `'<<Should Never be set>>'` |
+| should create a custom format using customPath | F-002/F-004 argv `--customPath ./customFormatExample.json`, parsed args start set R, read same file separately for expectations | customFormatContent not equal undefined nor null; each output row and each schema key `assert.notEqual(filtered[licenseItem][definedItem], 'undefined')` (literal string, not undefined) |
+| as absolute path (should output the module location) | F-004 init R | each `.path.substr(0,expectedPath.length)` equals `path.join(__dirname,'../')` |
+| as absolute paths (should output the location of the license files) | F-003/F-004 init R | for defined `.licenseFile`, prefix equals `path.join(__dirname,'../')` as above |
+| as relative paths when using relativeLicensePath | F-003/F-004 init R `relativeLicensePath:true` | every `.licenseFile.substr(0,1)` not equal `"/"` |
+| should output copyright statements when configured in custom format | F-003/F-004 init R `{copyright:'',email:false,licenseFile:false,licenseText:false,publisher:false}` | `assert(output.hasOwnProperty('abbrev@1.0.9'), 'Check if the expected package still exists.')`; copyright equals `'Copyright (c) Isaac Z. Schlueter and Contributors'` |
+| so we check if there is no license with a star or UNKNOWN found (successful only unknown) | F-005 init R `onlyunknown:true` | `assert.ok(onlyStarsFound)` where each license truthy and `.indexOf('UNKNOWN') !== -1` or `.indexOf('*') !== -1` |
+| same name (with errors (argument missing)) | F-005 init R `production:true`, no onlyunknown | `assert.equal(onlyStarsFound, false)` with same predicate |
+| print a tree | F-007 stub console.log, print `[{}]` | `assert.ok(data)`, `assert.ok(data.indexOf('└─') > -1)` |
+| a tree | F-007 asTree `[{}]` | `assert.ok(data)`, `assert.ok(data.indexOf('└─') > -1)` |
+| as csv | F-007 asCSV `{foo:{licenses:'MIT',repository:'/path/to/foo'}}` | `assert.ok(data)`, contains `'"foo","MIT","/path/to/foo"'` |
+| as csv with partial data | F-007 asCSV `{foo:{}}` | `assert.ok(data)`, contains `'"foo","",""'` |
+| as markdown | F-007 asMarkDown `{foo:{licenses:'MIT',repository:'/path/to/foo'}}` | `assert.ok(data)`, contains `'[foo](/path/to/foo) - MIT'` |
+| as summary | F-007 asSummary `{foo:{licenses:'MIT',repository:'/path/to/foo'}}` | `assert.ok(data)`, contains `'└─'` |
+| as files | F-007 asFiles `{foo:{licenses:'MIT',repository:'/path/to/foo',licenseFile:<R LICENSE>},bar:{licenses:'MIT'}}`, out `path.join(require('os').tmpdir(),'lc')`; cleanup rimraf | `assert.equal('foo-LICENSE.txt', files[0])`; ignores warning, bytes and mode |
+| should parse json successfully (File exists + was json) | F-002 parseJson `'./tests/config/custom_format_correct.json'` | result != undefined, != null, `.licenseModified` equals `'no'`, `assert.ok(json.licenseText)` |
+| should parse json with errors (File exists + no json) | F-002 parseJson `'./tests/config/custom_format_broken.json'` | `assert.ok(json instanceof Error)` |
+| should parse json with errors (File not found) | F-002 parseJson `'./NotExitingFile.json'` (test references nonexistent input) | `assert.ok(json instanceof Error)` |
+| should parse json with errors (null passed) | F-002 parseJson `null` | `assert.ok(json instanceof Error)` |
 
-OnlyAllow complete-list input (line shown unbroken; capitalization, separators and duplicates significant):
+Full `onlyAllow` complete-list test string:
 
 ```text
 MIT;ISC;MIT;BSD-3-Clause;BSD;Apache-2.0;BSD-2-Clause;Apache*;BSD*;CC-BY-3.0;Unlicense;CC0-1.0;The MIT License;AFLv2.1,BSD;Public Domain;Custom: http://i.imgur.com/goJdO.png;WTFPL*;Apache License, Version 2.0;WTFPL;(MIT AND CC-BY-3.0);Custom: https://github.com/substack/node-browserify;BSD-3-Clause OR MIT;(WTFPL OR MIT)
 ```
 
-### Source test fixtures (contents)
+### Source fixtures read through CodeGraphContext
 
-**Exact F-003 bytes recovered from indexed `File.source`.** Each entry below is a JSON **string encoding of the file contents**, not the parsed file. Decode that one string to obtain the bytes: `\t` = ASCII tab, `\n` = LF (including final LF), no BOM or CR. All decoded characters are ASCII; byte counts match indexed `size(f.source)`. No later whitespace/brace is implicit.
+Relevant contents given compactly except malformed config. Reference to unindexed historical content above is an input used by source tests, not asserted to exist in this graph.
 
-`tests/config/custom_format_correct.json` — **143 bytes**:
+| Exact indexed path | Relevant content |
+|---|---|
+| `tests/fixtures/privateModule/package.json` | `{"name":"private","version":"0.0.0","private":true}` |
+| `tests/fixtures/privateModule/README.md` | `"Module README\n"` |
+| `tests/fixtures/custom-license-file/package.json` | `{"name":"custom-license","version":"0.0.0","license":"See License in MY-LICENSE.md"}` |
+| `tests/fixtures/custom-license-url/package.json` | `{"name":"custom-license","version":"0.0.0","license":"http://example.com/dummy-license"}` |
+| `tests/fixtures/excludeWithComma/package.json` | `{"name":"invalid-with-comma","version":"0.0.0","licenses":[{"type":"Apache License, Version 2.0","url":"http://www.apache.org/licenses/LICENSE-2.0.html"}]}` |
+| `tests/fixtures/excludePublicDomain/package.json` | `{"name":"public-domain-module","version":"0.0.0","licenses":[{"type":"Public Domain","url":"https://spdx.org/licenses/PublicDomain.html"}]}` |
+| `tests/fixtures/excludeBSD/package.json` | `{"name":"bsd-3-module","version":"0.0.0","licenses":[{"type":"BSD-3-Clause","url":"https://spdx.org/licenses/BSD-3-Clause.html"}]}` |
+| `tests/config/custom_format_correct.json` | `{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}` |
+| `customFormatExample.json` | `{"name":"","version":"","description":"","licenses":"","copyright":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}` |
 
-```json
-"{\n\t\"name\": \"\",\n\t\"version\": \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\",\n\t\"licenseFile\": \"none\",\n\t\"licenseText\": \"none\",\n\t\"licenseModified\": \"no\"\n}\n"
-```
+**Historical F-003 fixture bytes.** The File-path and content lookups found the `privateModule` fixture above, `tests/test.js` references to the historical materials, and `node_modules/abbrev/package.json` for **1.1.1** (not 1.0.9). No `locale` install files, filename/body of the `abbrev@1.0.9` license evidence, root `LICENSE` bytes, or actual `MY-LICENSE.md` bytes were recovered from the index. The test only needs the reference text for the last case, not a real file by that name. Separate the supported historical evidence from synthetic replacements:
 
-Complete `parseJson` result in insertion order, derived from the bytes (source test only asserts non-nullish, `licenseModified == 'no'`, and truthy `licenseText`):
+| Historic source test / input | Established by the index | Assumption for an assertion-preserving replacement, not historical bytes |
+|---|---|---|
+| Private fixture (`tests/test.js:291–310`) | Indexed `tests/fixtures/privateModule/README.md` is exactly `"Module README\n"`: **14 bytes**, ASCII hex `4d 6f 64 75 6c 65 20 52 45 41 44 4d 45 0a`. Name `private`, version `0.0.0`, `private:true` appear in its manifest. README text matches no classifier branch; root private override supplies `UNLICENSED`. | No replacement README needed. Baseline reconstruction uses these bytes as-is. |
+| `locale` precedence test (`tests/test.js:313–324`) | Start is the test's historical `locale` install; it asserts only the first row's `licenses === 'MIT*'`. The suite describes custom URL precedence, and the indexed manifest requests `locale` `^0.1.0`; neither the historical exact installed version, raw URL, chosen candidate name nor its bytes are asserted or indexed. | To exercise *the same precedence*, supply only `package.json` with `{"name":"locale","version":"0.1.0","license":"http://example.org/terms"}` and regular `LICENSE` with `"Permission is hereby granted, free of charge, to any\n"` (final LF). Classifier first emits `Custom: http://example.org/terms`; file replacement emits `MIT*`. Use of `0.1.0` here is a fixture choice, not a claim of the original version. |
+| `abbrev@1.0.9` copyright (`tests/test.js:533–550`) | Exact **output**: `Copyright (c) Isaac Z. Schlueter and Contributors`; historical `init` custom flags suppress email/licenseFile/licenseText/publisher but not copyright. The modern indexed package has matching description/author name, not the historical test version or raw license. The output cannot recover newline convention, neighboring paragraphs, license basename, or trailing LF. | Use regular `LICENSE` with `"Copyright (c) Isaac Z. Schlueter and Contributors\n"` and synthetic historical-key manifest `{"name":"abbrev","version":"1.0.9","license":"ISC"}`. This retains the exact assertion and covers whitespace trimming; it does not guess the original full body. Multi-paragraph behavior is covered by the realistic `d` fixture. |
+| Root LICENSE via `asFiles` (`tests/test.js:668–686`) | Test asserts the filename `foo-LICENSE.txt`, not content, trailing LF, permissions or exact stderr. Its `bar` record has no `licenseFile`, triggering F-007's warning by code. | Supply a known deterministic fixture file, e.g. `"fixture license bytes\n"`, to test filename and optionally raw byte parity. Do not assert this content was present in the historical checkout. |
 
-```json
-{"name":"","version":"","description":"","licenses":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}
-```
-
-`tests/config/custom_format_broken.json` — **116 bytes**:
-
-```json
-"{\n\t\"name\": \"\",\n\t'version': \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\"\n\t\"licenseFile\": \"none\",\n\t\"licenseModified\": \"no\"\n"
-```
-
-`customFormatExample.json` — **161 bytes**:
-
-```json
-"{\n\t\"name\": \"\",\n\t\"version\": \"\",\n\t\"description\": \"\",\n\t\"licenses\": \"\",\n\t\"copyright\": \"\",\n\t\"licenseFile\": \"none\",\n\t\"licenseText\": \"none\",\n\t\"licenseModified\": \"no\"\n}\n"
-```
-
-Complete parsed object in insertion order:
-
-```json
-{"name":"","version":"","description":"","licenses":"","copyright":"","licenseFile":"none","licenseText":"none","licenseModified":"no"}
-```
-
-The missing-file test intentionally names `./NotExitingFile.json` (exact spelling). CodeGraphContext query for paths ending `/NotExitingFile.json` returned no file, and `list_indexed_repositories` confirmed `/workspace` is indexed. This supports the test's explicitly stated missing input; it is not a request to reconstruct or create an absent fixture.
-
-Other source fixtures below are presented as readable content (JSON compacted); the F-003 string encodings above override presentation whitespace for the exact bytes.
+`tests/config/custom_format_broken.json` (tabs used for indentation, no closing brace; last line has LF):
 
 ```text
-tests/fixtures/custom-license-file/package.json
-{"name":"custom-license","version":"0.0.0","license":"See License in MY-LICENSE.md"}
-tests/fixtures/custom-license-url/package.json
-{"name":"custom-license","version":"0.0.0","license":"http://example.com/dummy-license"}
-tests/fixtures/excludeBSD/package.json
-{"name":"bsd-3-module","version":"0.0.0","licenses":[{"type":"BSD-3-Clause","url":"https://spdx.org/licenses/BSD-3-Clause.html"}]}
-tests/fixtures/excludePublicDomain/package.json
-{"name":"public-domain-module","version":"0.0.0","licenses":[{"type":"Public Domain","url":"https://spdx.org/licenses/PublicDomain.html"}]}
-tests/fixtures/excludeWithComma/package.json
-{"name":"invalid-with-comma","version":"0.0.0","licenses":[{"type":"Apache License, Version 2.0","url":"http://www.apache.org/licenses/LICENSE-2.0.html"}]}
-tests/fixtures/privateModule/package.json
-{"name":"private","version":"0.0.0","private":true}
-tests/fixtures/privateModule/README.md
-Module README
+{
+	"name": "",
+	'version': "",
+	"description": "",
+	"licenses": ""
+	"licenseFile": "none",
+	"licenseModified": "no"
 ```
-
-Root `customFormatExample.json` below is the complete fixture. Exact root LICENSE bytes are not indexed; the license copy test only asserts the filename, not its contents. Historical package test evidence is detailed below.
-
-### F-006 historical installation: `locale` and `abbrev@1.0.9`
-
-**Index check.** CodeGraphContext `MATCH (f:File) WHERE toLower(f.path) CONTAINS 'locale' OR toLower(f.path) CONTAINS 'abbrev' RETURN f.path, size(f.source)` found only `/workspace/node_modules/abbrev/README.md` (499 chars), `/workspace/node_modules/abbrev/abbrev.js` (1,763 chars), `/workspace/node_modules/abbrev/package.json` (509 chars). Checked `list_indexed_repositories` after the missing historical results: only `/workspace` is indexed. No `locale` package/version path, no historical `abbrev@1.0.9` package/version path, no `abbrev` license file, and no application-level npm/yarn lockfile appeared in the source File index. The three retrieved `abbrev` files are for **1.1.1**, not a substitute for the old package payload. Indexed manifest facts for 1.1.1: `name:"abbrev"`, `license:"ISC"`, `description:"Like ruby's abbrev module, but in js"`, `author:"Isaac Z. Schlueter <i@izs.me>"`, `repository:"http://github.com/isaacs/abbrev-js"`. Some fields corroborate old **assertions**, but they do not prove the old manifest values or original file contents. Application `package.json` lists dev range `"locale": "^0.1.0"`; it does not establish exact installed version. `CHANGELOG.md` contains a separate historical report “Apparently abbrev is now at version 1.0.5 which caused the unit test to fail.” This corroborates installation-sensitive tests, not the existence or bytes of 1.0.9 in the current index.
-
-**Direct source assertions.** `tests/test.js` lines 313–323 call `checker.init({start:path.join(__dirname,'../node_modules/locale')}, ...)`; no flags beyond `start`; select `var item = output[Object.keys(output)[0]];` and assert `assert.equal(item.licenses, 'MIT*');`. The test's group is `should treat license file over custom urls`, but it does not assert the selected key, that the first item is the root locale package, the raw manifest/license URL, the candidate filename, the file bytes, or which branch produced `'MIT*'`. In particular a guessed MIT string in a manifest or README could also produce `'MIT*'`; the title indicates intended coverage, not the missing input.
-
-`tests/test.js` runs the following historical root invocations (`ROOT = path.join(__dirname,'../')`):
-
-- Lines 19–44, `checker.init({start:ROOT}, ...)` (no `unknown` despite group title): `assert.equal(Object.keys(output).length > 70, true);` and `assert.equal(output['abbrev@1.0.9'].licenses, 'ISC');`. Default CSV first two split lines are exactly `"module name","license","repository"` and `"abbrev@1.0.9","ISC","https://github.com/isaacs/abbrev-js"`; default Markdown first split line is exactly `[abbrev@1.0.9](https://github.com/isaacs/abbrev-js) - ISC`. Those constrain output repository, not raw repository URL or author/publisher.
-- Lines 47–104, same root with `customFormat:{name:'<<Default Name>>',description:'<<Default Description>>',pewpew:'<<Should Never be set>>'}`: `assert.ok(Object.keys(output).length > 70);`, `assert.equal(output['abbrev@1.0.9'].description, 'Like ruby\'s abbrev module, but in js');`. Exact custom CSV header `"module name","name","description","pewpew"` and first data line `"abbrev@1.0.9","abbrev","Like ruby's abbrev module, but in js","<<Should Never be set>>"`. With `"main-module"` prefix, exact header `"component","module name","name","description","pewpew"` and first data line `"main-module","abbrev@1.0.9","abbrev","Like ruby's abbrev module, but in js","<<Should Never be set>>"`. Custom Markdown asserts just first heading line ` - **[abbrev@1.0.9](https://github.com/isaacs/abbrev-js)**` (leading space).
-- Lines 533–548, same root with `customFormat:{copyright:'',email:false,licenseFile:false,licenseText:false,publisher:false}`: `assert(output.hasOwnProperty('abbrev@1.0.9'), 'Check if the expected package still exists.');` and `assert.equal(output['abbrev@1.0.9'].copyright, 'Copyright (c) Isaac Z. Schlueter and Contributors');`. The empty fallback alone cannot produce that statement; possible source is selected first candidate bytes or an already truthy manifest `copyright` string preserved in custom projection. The test does not assert file origin, time, filename, package path, field suppression or preservation of source newlines.
-
-**Supported independent test inputs (derived, synthetic; not recovered historic bytes).** Keep the exact historical assertions above. The following controlled input tests separate the predicates from unknown installation state and test the code path the group titles identify. They are supplemental, not an assertion that the source test installed either fixture. Every file below uses LF including its final newline, no other files:
-
-1. `/f006-locale/package.json`: `{"name":"locale","version":"0.1.0","license":"https://license.example/terms"}` (version chosen as dev-range lower bound only; URL illustrative). `/f006-locale/LICENSE`: `Permission is hereby granted, free of charge, to any`. INIT `{start:'/f006-locale'}`. String license first yields `Custom: https://license.example/terms`; leading `Custom:` qualifies file reclassification; `LICENSE` is regular candidate at index 0 and MIT phrase wins. Only ID `locale@0.1.0` → ordered record `{licenses:"MIT*",path:"/f006-locale",licenseFile:"/f006-locale/LICENSE"}`. Remove the `LICENSE` to isolate the before/after assertion: same record without `licenseFile`, licenses `Custom: https://license.example/terms`. Do not substitute `tests/fixtures/custom-license-url` as proof of the old locale test bytes; that separate indexed fixture has different contents and tests the opposite (surviving URL).
-2. `/f006-abbrev` is a directory with no own manifest/index; create `/f006-abbrev/node_modules/abbrev/package.json` with `{"name":"abbrev","version":"1.0.9","license":"ISC","description":"Like ruby's abbrev module, but in js","repository":"git+https://github.com/isaacs/abbrev-js.git"}`. Those synthetic fields are chosen to produce the source assertions, not a reconstruction of the unindexed historical manifest. `/f006-abbrev/node_modules/abbrev/LICENSE` exact escaped bytes: `"Copyright (c) Isaac Z. Schlueter and Contributors\n\nFixture body.\n"` (decode this JSON string). INIT `start:'/f006-abbrev'` and historical copyright custom format; synthetic unnamed root doesn't emit a record, and only `abbrev@1.0.9` remains. `licenseFile:false` does not bypass reading candidate for copyright; contents split at the two LFs, so no trailing period from newline replacement. Ordered record `{licenses:"ISC",repository:"https://github.com/isaacs/abbrev-js",copyright:"Copyright (c) Isaac Z. Schlueter and Contributors",path:"/f006-abbrev/node_modules/abbrev"}`. Without a custom format, `copyright` is absent and `licenseFile` present as `/f006-abbrev/node_modules/abbrev/LICENSE`. With the three-field `name`/`description`/`pewpew` format, the synthetic manifest yields the asserted name, description and missing-key default. To exercise historical `> 70` and first-position assertions *together* without a live installation, additionally create 70 sibling directories `/f006-abbrev/node_modules/m001` through `m070` (inclusive), each with only `package.json` of shape `{"name":"mNNN","version":"1.0.0","license":"ISC"}` using its own directory's actual three digits. The unnamed resolver root is removed, default mode preserves the 71 named packages, and lexical sort places `abbrev@1.0.9` first. The filler choices say nothing about the old graph.
-
-**Decision.** Exact historical bytes are unavailable through the indexed source; no claim to replay the old installed graph byte-for-byte. The predicates are known and the extraction branch is independently testable with the complete controlled inputs above, so F-006 remains ready for specification. Full historical replay would require the original recorded installation or separately provided inputs; it is not an implicit migration gate.
 
 ### Untested behaviour
 
-| Item | Code-only behavior not established by named source assertions |
-|---|---|
-| F-001 | Full help/version stream/exit, early precedence, no args vs positional/unknown, callback error stderr and continuing to render. |
-| F-002 | Abbreviations, negation, stop token, `has`, repeated flags, path expansion, no assertion of color outcome despite test names. |
-| F-003 | Malformed/missing returned error message, type/null JSON root in continued scan, `customPath` precedence, arbitrary keys. |
-| F-004 | Conflicting matches/first rule wins, raw SPDX whitespace preservation, non-string behavior, LICENCE suffix, file URL truncation, only first LF removed. |
-| F-005 | Resolver cutoffs, missing required/optional/peers, nested/hoisted dedupe and symbolic links, invalid version and synthetic root, combined production+development. |
-| F-006 | All field ordering, license-vs-licenses, many array cases, actual suppressed fields, directory-winning name, notice, custom licenseText transformations, copyright duplicate logic and `*`, publisher/URL/email override, dependencyPath, scans of unusable records. |
-| F-007 | Empty pre/post filter distinction, arrays with mixed unknown+excluded, malformed exclusion, scoped ids, unsupported combinations, whitelist superseded by blacklist, private overriding valid SPDX without exclusion. |
-| F-008 | Diagnostic exactness except substring warning, both flags, filtering precedes policies, partial-string allow and strict array fail asymmetry. |
-| F-009 | Full field/column/line order, escapes, JSON indentation/trailing LF, summary sort/ties, nested tree indentation, custom Markdown continuation. |
-| F-010 | Output format/sink priorities, file-vs-console LF, error handling, exact copy content and warning, relative source resolution, ANSI collisions/recoloring when writing copies. |
+* **F-001:** actual help bytes, version exit 1, conflict precedence, parser abbreviations/negations/path edge cases, no positional semantics, ordered TTY/ANSI capability detection, split parsed/library color gates, and both nopt debug flags and their stderr trace. The defaults tests compare the missing-color result to `chalk.supportsColor`; format-named tests do not assert color.
+* **F-002:** customPath Error reaching report, null/config primitive ordering, actual suppression vs tests' weak assertions, marker/error field content.
+* **F-003:** multi-class precedence collisions, unreadable/symlink/license-directory, skipped index zero with later license classification, notice regular-file rules, mixed line endings, multi-copyright duplicate handling, Markdown/JSON vs CSV text sanitation, truthy non-string classifier errors.
+* **F-004:** root/synthetic root, exact traversal/dedup/hoist/depth/extraneous/optional/peer/cycle semantics, repo rewrite chain, author URL override, custom path collision, raw metadata fallback/ordering.
+* **F-005:** excludes matching mixed arrays and UNKNOWN bypass, malformed/no-match regex or empty SPDX excluder, suffix stripping when asterisk isn't at end, `--packages` and blacklist precedence, color sentinels, empty after onlyunknown vs after exclusions, recoverable error stream with render.
+* **F-006:** exact failure text, ordering with selectors, arrays, substrings and colored values, all-whitespace tokens and empty match list.
+* **F-007:** report format/destination precedence; Markdown helper vs file vs stdout LF, preserved embedded CRLF, and empty reports; per-record key order vs schema column order; UTF-8 output and content bytes for copied licenses; scoped coloring/naming; summary count/tie order; no-license-file warning, mkdirp error retention and partial-copy failure order.
 
-## Documentation Evidence and Verbatim Samples
+## Appendix: SPDX snapshot
 
-Evidence here is documentary, not an override of the executable. In particular guessing can happen on a manifest string, `onlyAllow` does not require full-license equality, `--start` is a directory and `--version` really exits 1. README options block:
+These are complete tables from the indexed dependencies named in [F-005 data completeness](#f-005-indexed-parser-data-completeness); ordered whitespace-separated identifier blocks can be split on ASCII whitespace, and the range block is JSON. The parser sees literal identifiers, not their presentations or license texts. Indexed `spdx-license-ids` marks its data CC0-1.0; the SPDX exceptions package identifies CC-BY-3.0, and the ranges README credits the Linux Foundation and contributors as SPDX licensors and the authors' MIT license for their package work. Keep attribution when moving these data sets into a target artifact.
+
+### Active identifiers (708, source order)
 
 ```text
-* `--production` only show production dependencies.
-* `--development` only show development dependencies.
-* `--start [path of the initial json to look for]`
-* `--unknown` report guessed licenses as unknown licenses.
-* `--onlyunknown` only list packages with unknown or guessed licenses.
-* `--json` output in json format.
-* `--csv` output in csv format.
-* `--csvComponentPrefix` prefix column for component in csv format.
-* `--out [filepath]` write the data to a specific file.
-* `--customPath` to add a custom Format file in JSON
-* `--exclude [list]` exclude modules which licenses are in the comma-separated list from the output
-* `--relativeLicensePath` output the location of the license files as relative paths
-* `--summary` output a summary of the license usage',
-* `--failOn [list]` fail (exit with code 1) on the first occurrence of the licenses of the semicolon-separated list
-* `--onlyAllow [list]` fail (exit with code 1) on the first occurrence of the licenses not in the semicolon-seperated list
-* `--packages [list]` restrict output to the packages (package@version) in the semicolon-seperated list
-* `--excludePackages [list]` restrict output to the packages (package@version) not in the semicolon-seperated list
-* `--excludePrivatePackages` restrict output to not include any package marked as private
-* `--direct look for direct dependencies only`
+0BSD 3D-Slicer-1.0 AAL ADSL AFL-1.1 AFL-1.2 AFL-2.0 AFL-2.1 AFL-3.0
+AGPL-1.0-only AGPL-1.0-or-later AGPL-3.0-only AGPL-3.0-or-later ALGLIB-Documentation AMD-newlib AMDPLPA AML AML-glslang
+AMPAS ANTLR-PD ANTLR-PD-fallback APAFML APL-1.0 APSL-1.0 APSL-1.1 APSL-1.2 APSL-2.0
+ASWF-Digital-Assets-1.0 ASWF-Digital-Assets-1.1 Abstyles AdaCore-doc Adobe-2006 Adobe-Display-PostScript Adobe-Glyph Adobe-Utopia Advanced-Cryptics-Dictionary
+Afmparse Aladdin Apache-1.0 Apache-1.1 Apache-2.0 App-s2p Arphic-1999 Artistic-1.0 Artistic-1.0-Perl
+Artistic-1.0-cl8 Artistic-2.0 Artistic-dist Aspell-RU BOLA-1.1 BSD-1-Clause BSD-2-Clause BSD-2-Clause-Darwin BSD-2-Clause-Patent
+BSD-2-Clause-Views BSD-2-Clause-first-lines BSD-2-Clause-pkgconf-disclaimer BSD-2-Clause-pos-unchanged BSD-3-Clause BSD-3-Clause-Attribution BSD-3-Clause-Clear BSD-3-Clause-HP BSD-3-Clause-LBNL
+BSD-3-Clause-Modification BSD-3-Clause-No-Military-License BSD-3-Clause-No-Nuclear-License BSD-3-Clause-No-Nuclear-License-2014 BSD-3-Clause-No-Nuclear-Warranty BSD-3-Clause-Open-MPI BSD-3-Clause-OpenWebUI BSD-3-Clause-Sun BSD-3-Clause-Tso
+BSD-3-Clause-acpica BSD-3-Clause-flex BSD-4-Clause BSD-4-Clause-Shortened BSD-4-Clause-UC BSD-4.3RENO BSD-4.3TAHOE BSD-Advertising-Acknowledgement BSD-Attribution-HPND-disclaimer
+BSD-Inferno-Nettverk BSD-Mark-Modifications BSD-Protection BSD-Source-Code BSD-Source-Code-no-disclaimer BSD-Source-alt-GPL BSD-Source-beginning-file BSD-Systemics BSD-Systemics-W3Works
+BSD-ask-to-endorse BSL-1.0 BUSL-1.1 Baekmuk Bahyph Barr Beerware BitTorrent-1.0 BitTorrent-1.1
+Bitstream-Charter Bitstream-Vera BlueOak-1.0.0 Boehm-GC Boehm-GC-without-fee Borceux Brian-Gladman-2-Clause Brian-Gladman-3-Clause Brian-Gladman-3-Clause-no-conversion
+Buddy Bugroff C-UDA-1.0 CAL-1.0 CAL-1.0-Combined-Work-Exception CAPEC-tou CATOSL-1.1 CC-BY-1.0 CC-BY-2.0
+CC-BY-2.5 CC-BY-2.5-AU CC-BY-3.0 CC-BY-3.0-AT CC-BY-3.0-AU CC-BY-3.0-DE CC-BY-3.0-IGO CC-BY-3.0-NL CC-BY-3.0-US
+CC-BY-4.0 CC-BY-NC-1.0 CC-BY-NC-2.0 CC-BY-NC-2.5 CC-BY-NC-3.0 CC-BY-NC-3.0-DE CC-BY-NC-3.0-IGO CC-BY-NC-4.0 CC-BY-NC-ND-1.0
+CC-BY-NC-ND-2.0 CC-BY-NC-ND-2.5 CC-BY-NC-ND-3.0 CC-BY-NC-ND-3.0-DE CC-BY-NC-ND-3.0-IGO CC-BY-NC-ND-4.0 CC-BY-NC-SA-1.0 CC-BY-NC-SA-2.0 CC-BY-NC-SA-2.0-DE
+CC-BY-NC-SA-2.0-FR CC-BY-NC-SA-2.0-UK CC-BY-NC-SA-2.5 CC-BY-NC-SA-3.0 CC-BY-NC-SA-3.0-DE CC-BY-NC-SA-3.0-IGO CC-BY-NC-SA-4.0 CC-BY-ND-1.0 CC-BY-ND-2.0
+CC-BY-ND-2.5 CC-BY-ND-3.0 CC-BY-ND-3.0-DE CC-BY-ND-4.0 CC-BY-SA-1.0 CC-BY-SA-2.0 CC-BY-SA-2.0-UK CC-BY-SA-2.1-JP CC-BY-SA-2.5
+CC-BY-SA-3.0 CC-BY-SA-3.0-AT CC-BY-SA-3.0-DE CC-BY-SA-3.0-IGO CC-BY-SA-4.0 CC-PDDC CC-PDM-1.0 CC-SA-1.0 CC0-1.0
+CDDL-1.0 CDDL-1.1 CDL-1.0 CDLA-Permissive-1.0 CDLA-Permissive-2.0 CDLA-Sharing-1.0 CECILL-1.0 CECILL-1.1 CECILL-2.0
+CECILL-2.1 CECILL-B CECILL-C CERN-OHL-1.1 CERN-OHL-1.2 CERN-OHL-P-2.0 CERN-OHL-S-2.0 CERN-OHL-W-2.0 CFITSIO
+CMU-Mach CMU-Mach-nodoc CNRI-Jython CNRI-Python CNRI-Python-GPL-Compatible COIL-1.0 CPAL-1.0 CPL-1.0 CPOL-1.02
+CUA-OPL-1.0 Caldera Caldera-no-preamble Catharon ClArtistic Clips Community-Spec-1.0 Condor-1.1 Cornell-Lossless-JPEG
+Cronyx Crossword CryptoSwift CrystalStacker Cube D-FSL-1.0 DEC-3-Clause DL-DE-BY-2.0 DL-DE-ZERO-2.0
+DOC DRL-1.0 DRL-1.1 DSDP DocBook-DTD DocBook-Schema DocBook-Stylesheet DocBook-XML Dotseqn
+ECL-1.0 ECL-2.0 EFL-1.0 EFL-2.0 EPICS EPL-1.0 EPL-2.0 ESA-PL-permissive-2.4 ESA-PL-strong-copyleft-2.4
+ESA-PL-weak-copyleft-2.4 EUDatagrid EUPL-1.0 EUPL-1.1 EUPL-1.2 Elastic-2.0 Entessa ErlPL-1.1 Eurosym
+FBM FDK-AAC FDK-MPEG-H FSFAP FSFAP-no-warranty-disclaimer FSFUL FSFULLR FSFULLRSD FSFULLRWD
+FSL-1.1-ALv2 FSL-1.1-MIT FTL Fair Ferguson-Twofish Frameworx-1.0 FreeBSD-DOC FreeImage Furuseth
+GCR-docs GD GFDL-1.1-invariants-only GFDL-1.1-invariants-or-later GFDL-1.1-no-invariants-only GFDL-1.1-no-invariants-or-later GFDL-1.1-only GFDL-1.1-or-later GFDL-1.2-invariants-only
+GFDL-1.2-invariants-or-later GFDL-1.2-no-invariants-only GFDL-1.2-no-invariants-or-later GFDL-1.2-only GFDL-1.2-or-later GFDL-1.3-invariants-only GFDL-1.3-invariants-or-later GFDL-1.3-no-invariants-only GFDL-1.3-no-invariants-or-later
+GFDL-1.3-only GFDL-1.3-or-later GL2PS GLWTPL GPL-1.0-only GPL-1.0-or-later GPL-2.0-only GPL-2.0-or-later GPL-3.0-only
+GPL-3.0-or-later Game-Programming-Gems Giftware Glide Glulxe Graphics-Gems Gutmann HDF5 HIDAPI
+HP-1986 HP-1989 HPND HPND-DEC HPND-Fenneberg-Livingston HPND-INRIA-IMAG HPND-Intel HPND-Kevlin-Henney HPND-MIT-disclaimer
+HPND-Markus-Kuhn HPND-Netrek HPND-Pbmplus HPND-SMC HPND-UC HPND-UC-export-US HPND-doc HPND-doc-sell HPND-export-US
+HPND-export-US-acknowledgement HPND-export-US-modify HPND-export2-US HPND-merchantability-variant HPND-sell-MIT-disclaimer-xserver HPND-sell-regexpr HPND-sell-variant HPND-sell-variant-MIT-disclaimer HPND-sell-variant-MIT-disclaimer-rev
+HPND-sell-variant-critical-systems HTMLTIDY HaskellReport Hippocratic-2.1 Hippocratic-3.0-core IBM-pibs ICU IEC-Code-Components-EULA IJG
+IJG-short IPA IPL-1.0 ISC ISC-Veillard ISO-permission ImageMagick Imlib2 Info-ZIP
+Informatica Inner-Net-2.0 InnoSetup Intel Intel-ACPI Interbase-1.0 JPL-image JPNIC JSON
+Jam JasPer-2.0 Kastrup Kazlib Knuth-CTAN LAL-1.2 LAL-1.3 LGPL-2.0-only LGPL-2.0-or-later
+LGPL-2.1-only LGPL-2.1-or-later LGPL-3.0-only LGPL-3.0-or-later LGPLLR LOOP LPD-document LPL-1.0 LPL-1.02
+LPPL-1.0 LPPL-1.1 LPPL-1.2 LPPL-1.3a LPPL-1.3c LZMA-SDK-9.11-to-9.20 LZMA-SDK-9.22 Latex2e Latex2e-translated-notice
+Leptonica LiLiQ-P-1.1 LiLiQ-R-1.1 LiLiQ-Rplus-1.1 Libpng Linux-OpenIB Linux-man-pages-1-para Linux-man-pages-copyleft Linux-man-pages-copyleft-2-para
+Linux-man-pages-copyleft-var Lucida-Bitmap-Fonts MIPS MIT MIT-0 MIT-CMU MIT-Click MIT-Festival MIT-Khronos-old
+MIT-Modern-Variant MIT-STK MIT-Wu MIT-advertising MIT-enna MIT-feh MIT-open-group MIT-testregex MITNFA
+MMIXware MMPL-1.0.1 MPEG-SSG MPL-1.0 MPL-1.1 MPL-2.0 MPL-2.0-no-copyleft-exception MS-LPL MS-PL
+MS-RL MTLL MVT-1.1 Mackerras-3-Clause Mackerras-3-Clause-acknowledgment MakeIndex Martin-Birgmeier McPhee-slideshow Minpack
+MirOS Motosoto MulanPSL-1.0 MulanPSL-2.0 Multics Mup NAIST-2003 NASA-1.3 NBPL-1.0
+NCBI-PD NCGL-UK-2.0 NCL NCSA NGPL NICTA-1.0 NIST-PD NIST-PD-TNT NIST-PD-fallback
+NIST-Software NLOD-1.0 NLOD-2.0 NLPL NOSL NPL-1.0 NPL-1.1 NPOSL-3.0 NRL
+NTIA-PD NTP NTP-0 Naumen NetCDF Newsletr Nokia Noweb O-UDA-1.0
+OAR OCCT-PL OCLC-2.0 ODC-By-1.0 ODbL-1.0 OFFIS OFL-1.0 OFL-1.0-RFN OFL-1.0-no-RFN
+OFL-1.1 OFL-1.1-RFN OFL-1.1-no-RFN OGC-1.0 OGDL-Taiwan-1.0 OGL-Canada-2.0 OGL-UK-1.0 OGL-UK-2.0 OGL-UK-3.0
+OGTSL OLDAP-1.1 OLDAP-1.2 OLDAP-1.3 OLDAP-1.4 OLDAP-2.0 OLDAP-2.0.1 OLDAP-2.1 OLDAP-2.2
+OLDAP-2.2.1 OLDAP-2.2.2 OLDAP-2.3 OLDAP-2.4 OLDAP-2.5 OLDAP-2.6 OLDAP-2.7 OLDAP-2.8 OLFL-1.3
+OML OPL-1.0 OPL-UK-3.0 OPUBL-1.0 OSC-1.0 OSET-PL-2.1 OSL-1.0 OSL-1.1 OSL-2.0
+OSL-2.1 OSL-3.0 OSSP OpenMDW-1.0 OpenPBS-2.3 OpenSSL OpenSSL-standalone OpenVision PADL
+PDDL-1.0 PHP-3.0 PHP-3.01 PPL PSF-2.0 ParaType-Free-Font-1.3 Parity-6.0.0 Parity-7.0.0 Pixar
+Plexus PolyForm-Noncommercial-1.0.0 PolyForm-Small-Business-1.0.0 PostgreSQL Python-2.0 Python-2.0.1 QPL-1.0 QPL-1.0-INRIA-2004 Qhull
+RHeCos-1.1 RPL-1.1 RPL-1.5 RPSL-1.0 RSA-MD RSCPL Rdisc Ruby Ruby-pty
+SAX-PD SAX-PD-2.0 SCEA SGI-B-1.0 SGI-B-1.1 SGI-B-2.0 SGI-OpenGL SGMLUG-PM SGP4
+SHL-0.5 SHL-0.51 SISSL SISSL-1.2 SL SMAIL-GPL SMLNJ SMPPL SNIA
+SOFA SPL-1.0 SSH-OpenSSH SSH-short SSLeay-standalone SSPL-1.0 SUL-1.0 SWL Saxpath
+SchemeReport Sendmail Sendmail-8.23 Sendmail-Open-Source-1.1 SimPL-2.0 Sleepycat Soundex Spencer-86 Spencer-94
+Spencer-99 SugarCRM-1.1.3 Sun-PPP Sun-PPP-2000 SunPro Symlinks TAPR-OHL-1.0 TCL TCP-wrappers
+TGPPL-1.0 TMate TORQUE-1.1 TOSL TPDL TPL-1.0 TTWL TTYP0 TU-Berlin-1.0
+TU-Berlin-2.0 TekHVC TermReadKey ThirdEye TrustedQSL UCAR UCL-1.0 UMich-Merit UPL-1.0
+URT-RLE Ubuntu-font-1.0 UnRAR Unicode-3.0 Unicode-DFS-2015 Unicode-DFS-2016 Unicode-TOU UnixCrypt Unlicense
+Unlicense-libtelnet Unlicense-libwhirlpool VOSTROM VSL-1.0 Vim Vixie-Cron W3C W3C-19980720 W3C-20150513
+WTFNMFPL WTFPL Watcom-1.0 Widget-Workshop WordNet Wsuipa X11 X11-distribute-modifications-variant X11-no-permit-persons
+X11-swapped XFree86-1.1 XSkat Xdebug-1.03 Xerox Xfig Xnet YPL-1.0 YPL-1.1
+ZPL-1.1 ZPL-2.0 ZPL-2.1 Zed Zeeff Zend-2.0 Zimbra-1.3 Zimbra-1.4 Zlib
+any-OSI any-OSI-perl-modules atc-game bcrypt-Solar-Designer blessing bzip2-1.0.6 check-cvs checkmk copyleft-next-0.3.0
+copyleft-next-0.3.1 curl cve-tou diffmark dtoa dvipdfm eGenix etalab-2.0 fwlw
+gSOAP-1.3b generic-xts gnuplot gtkbook hdparm hyphen-bulgarian iMatix jove libpng-1.6.35
+libpng-2.0 libselinux-1.0 libtiff libutil-David-Nugent lsof magaz mailprio man2html metamail
+mpi-permissive mpich2 mplus ngrep pkgconf pnmstitch psfrag psutils python-ldap
+radvd snprintf softSurfer ssh-keyscan swrule threeparttable ulem w3m wwl
+xinetd xkeyboard-config-Zinoviev xlock xpp xzoom zlib-acknowledgement
 ```
 
-README warning: “As of v17.0.0 the `failOn` and `onlyAllow` arguments take semicolons as delimeters instead of commas. Some license names contain commas and it messed with the parsing” (README wraps after “contain”). README exclusion examples allow SPDX ids, `MIT OR X11` and non-SPDX `Public Domain`. The documented setup and report:
+### Deprecated identifiers (26, source order)
+
+```text
+AGPL-1.0 AGPL-3.0 BSD-2-Clause-FreeBSD BSD-2-Clause-NetBSD GFDL-1.1 GFDL-1.2 GFDL-1.3
+GPL-1.0 GPL-2.0 GPL-2.0-with-GCC-exception GPL-2.0-with-autoconf-exception GPL-2.0-with-bison-exception GPL-2.0-with-classpath-exception GPL-2.0-with-font-exception
+GPL-3.0 GPL-3.0-with-GCC-exception GPL-3.0-with-autoconf-exception LGPL-2.0 LGPL-2.1 LGPL-3.0
+Net-SNMP Nunit StandardML-NJ bzip2-1.0.5 eCos-2.0 wxWindows
+```
+
+### Loaded exceptions (66, source order)
+
+```text
+389-exception Asterisk-exception Autoconf-exception-2.0 Autoconf-exception-3.0 Autoconf-exception-generic Autoconf-exception-generic-3.0 Autoconf-exception-macro
+Bison-exception-1.24 Bison-exception-2.2 Bootloader-exception Classpath-exception-2.0 CLISP-exception-2.0 cryptsetup-OpenSSL-exception DigiRule-FOSS-exception
+eCos-exception-2.0 Fawkes-Runtime-exception FLTK-exception fmt-exception Font-exception-2.0 freertos-exception-2.0 GCC-exception-2.0
+GCC-exception-2.0-note GCC-exception-3.1 Gmsh-exception GNAT-exception GNOME-examples-exception GNU-compiler-exception gnu-javamail-exception
+GPL-3.0-interface-exception GPL-3.0-linking-exception GPL-3.0-linking-source-exception GPL-CC-1.0 GStreamer-exception-2005 GStreamer-exception-2008 i2p-gpl-java-exception
+KiCad-libraries-exception LGPL-3.0-linking-exception libpri-OpenH323-exception Libtool-exception Linux-syscall-note LLGPL LLVM-exception
+LZMA-exception mif-exception OCaml-LGPL-linking-exception OCCT-exception-1.0 OpenJDK-assembly-exception-1.0 openvpn-openssl-exception PS-or-PDF-font-exception-20170817
+QPL-1.0-INRIA-2004-exception Qt-GPL-exception-1.0 Qt-LGPL-exception-1.1 Qwt-exception-1.0 SANE-exception SHL-2.0 SHL-2.1
+stunnel-exception SWI-exception Swift-exception Texinfo-exception u-boot-exception-2.0 UBDL-exception Universal-FOSS-exception-1.0
+vsftpd-openssl-exception WxWindows-exception-3.1 x11vnc-openssl-exception
+```
+
+### Deprecated exceptions (1, indexed but not loaded)
+
+```text
+Nokia-Qt-exception-1.1
+```
+
+### Range families (36, source order)
+
+```json
+[
+  ["AFL-1.1","AFL-1.2","AFL-2.0","AFL-2.1","AFL-3.0"],
+  ["AGPL-1.0",["AGPL-3.0","AGPL-3.0-only"]],
+  ["Apache-1.0","Apache-1.1","Apache-2.0"],
+  ["APSL-1.0","APSL-1.1","APSL-1.2","APSL-2.0"],
+  ["Artistic-1.0","Artistic-2.0"],
+  ["BitTorrent-1.0","BitTorrent-1.1"],
+  ["CC-BY-1.0","CC-BY-2.0","CC-BY-2.5","CC-BY-3.0","CC-BY-4.0"],
+  ["CC-BY-NC-1.0","CC-BY-NC-2.0","CC-BY-NC-2.5","CC-BY-NC-3.0","CC-BY-NC-4.0"],
+  ["CC-BY-NC-ND-1.0","CC-BY-NC-ND-2.0","CC-BY-NC-ND-2.5","CC-BY-NC-ND-3.0","CC-BY-NC-ND-4.0"],
+  ["CC-BY-NC-SA-1.0","CC-BY-NC-SA-2.0","CC-BY-NC-SA-2.5","CC-BY-NC-SA-3.0","CC-BY-NC-SA-4.0"],
+  ["CC-BY-ND-1.0","CC-BY-ND-2.0","CC-BY-ND-2.5","CC-BY-ND-3.0","CC-BY-ND-4.0"],
+  ["CC-BY-SA-1.0","CC-BY-SA-2.0","CC-BY-SA-2.5","CC-BY-SA-3.0","CC-BY-SA-4.0"],
+  ["CDDL-1.0","CDDL-1.1"],
+  ["CECILL-1.0","CECILL-1.1","CECILL-2.0"],
+  ["ECL-1.0","ECL-2.0"],
+  ["EFL-1.0","EFL-2.0"],
+  ["EPL-1.0","EPL-2.0"],
+  ["EUPL-1.0","EUPL-1.1"],
+  [["GFDL-1.1","GFDL-1.1-only"],["GFDL-1.2","GFDL-1.2-only"],["GFDL-1.1-or-later","GFDL-1.2-or-later","GFDL-1.3","GFDL-1.3-only","GFDL-1.3-or-later"]],
+  [["GPL-1.0","GPL-1.0-only"],["GPL-2.0","GPL-2.0-only"],["GPL-1.0-or-later","GPL-2.0-or-later","GPL-3.0","GPL-3.0-only","GPL-3.0-or-later"]],
+  [["LGPL-2.0","LGPL-2.0-only"],["LGPL-2.1","LGPL-2.1-only"],["LGPL-2.0-or-later","LGPL-2.1-or-later","LGPL-3.0","LGPL-3.0-only","LGPL-3.0-or-later"]],
+  ["LPL-1.0","LPL-1.02"],
+  ["LPPL-1.0","LPPL-1.1","LPPL-1.2","LPPL-1.3a","LPPL-1.3c"],
+  ["MPL-1.0","MPL-1.1","MPL-2.0"],
+  ["MPL-1.0","MPL-1.1","MPL-2.0-no-copyleft-exception"],
+  ["NPL-1.0","NPL-1.1"],
+  ["OFL-1.0","OFL-1.1"],
+  ["OLDAP-1.1","OLDAP-1.2","OLDAP-1.3","OLDAP-1.4","OLDAP-2.0","OLDAP-2.0.1","OLDAP-2.1","OLDAP-2.2","OLDAP-2.2.1","OLDAP-2.2.2","OLDAP-2.3","OLDAP-2.4","OLDAP-2.5","OLDAP-2.6","OLDAP-2.7","OLDAP-2.8"],
+  ["OSL-1.0","OSL-1.1","OSL-2.0","OSL-2.1","OSL-3.0"],
+  ["PHP-3.0","PHP-3.01"],
+  ["RPL-1.1","RPL-1.5"],
+  ["SGI-B-1.0","SGI-B-1.1","SGI-B-2.0"],
+  ["YPL-1.0","YPL-1.1"],
+  ["ZPL-1.1","ZPL-2.0","ZPL-2.1"],
+  ["Zimbra-1.3","Zimbra-1.4"],
+  ["bzip2-1.0.5","bzip2-1.0.6"]
+]
+```
+
+## Appendix: Correction data
+
+Exact transpositions from `spdx-correct` in declaration order, then sorted as described in dependency contract:
+
+```js
+[
+  ['APGL','AGPL'], ['Gpl','GPL'], ['GLP','GPL'], ['APL','Apache'],
+  ['ISD','ISC'], ['GLP','GPL'], ['IST','ISC'], ['Claude','Clause'],
+  [' or later','+'], [' International',''], ['GNU','GPL'], ['GUN','GPL'],
+  ['+',''], ['GNU GPL','GPL'], ['GNU LGPL','LGPL'], ['GNU/GPL','GPL'],
+  ['GNU GLP','GPL'], ['GNU LESSER GENERAL PUBLIC LICENSE','LGPL'],
+  ['GNU Lesser General Public License','LGPL'],
+  ['GNU LESSER GENERAL PUBLIC LICENSE','LGPL-2.1'],
+  ['GNU Lesser General Public License','LGPL-2.1'],
+  ['LESSER GENERAL PUBLIC LICENSE','LGPL'], ['Lesser General Public License','LGPL'],
+  ['LESSER GENERAL PUBLIC LICENSE','LGPL-2.1'], ['Lesser General Public License','LGPL-2.1'],
+  ['GNU General Public License','GPL'], ['Gnu public license','GPL'],
+  ['GNU Public License','GPL'], ['GNU GENERAL PUBLIC LICENSE','GPL'],
+  ['MTI','MIT'], ['Mozilla Public License','MPL'], ['Universal Permissive License','UPL'],
+  ['WTH','WTF'], ['WTFGPL','WTFPL'], ['-License','']
+]
+```
+
+Exact substring declaration list before adding generated sole-version entries and sorting:
+
+```js
+[
+  ['UNLI','Unlicense'], ['WTF','WTFPL'], ['2 CLAUSE','BSD-2-Clause'],
+  ['2-CLAUSE','BSD-2-Clause'], ['3 CLAUSE','BSD-3-Clause'], ['3-CLAUSE','BSD-3-Clause'],
+  ['AFFERO','AGPL-3.0-or-later'], ['AGPL','AGPL-3.0-or-later'], ['APACHE','Apache-2.0'],
+  ['ARTISTIC','Artistic-2.0'], ['Affero','AGPL-3.0-or-later'], ['BEER','Beerware'],
+  ['BOOST','BSL-1.0'], ['BSD','BSD-2-Clause'], ['CDDL','CDDL-1.1'], ['ECLIPSE','EPL-1.0'],
+  ['FUCK','WTFPL'], ['GNU','GPL-3.0-or-later'], ['LGPL','LGPL-3.0-or-later'],
+  ['GPLV1','GPL-1.0-only'], ['GPL-1','GPL-1.0-only'], ['GPLV2','GPL-2.0-only'],
+  ['GPL-2','GPL-2.0-only'], ['GPL','GPL-3.0-or-later'], ['MIT +NO-FALSE-ATTRIBS','MITNFA'],
+  ['MIT','MIT'], ['MPL','MPL-2.0'], ['X11','X11'], ['ZLIB','Zlib']
+]
+```
+
+Generate added pairs by grouping current SPDX IDs matching `/^(.*)-\d+\.\d+$/` by capture 1, others under property key `"null"`; project each key with list length one and `item[0] !== null && item[0] !== 'APL'` to `[key, onlyID]`. Literal `null` test is strict against string keys as implemented. Apply `b[0].length - a[0].length`, then `a[0].toUpperCase().localeCompare(b[0].toUpperCase())`.
+
+Exact standalone transformation bodies (order preserved; each result then trimmed and compared against input before validation):
+
+```js
+a => a.toUpperCase()
+a => a.trim()
+a => a.replace(/\./g, '')
+a => a.replace(/\s+/g, '')
+a => a.replace(/\s+/g, '-')
+a => a.replace('v', '-')
+a => a.replace(/,?\s*(\d)/, '-$1')
+a => a.replace(/,?\s*(\d)/, '-$1.0')
+a => a.replace(/,?\s*(V\.|v\.|V|v|Version|version)\s*(\d)/, '-$2')
+a => a.replace(/,?\s*(V\.|v\.|V|v|Version|version)\s*(\d)/, '-$2.0')
+a => a[0].toUpperCase() + a.slice(1)
+a => a.replace('/', '-')
+a => a.replace(/\s*V\s*(\d)/, '-$1').replace(/(\d)$/, '$1.0')
+a => a.indexOf('3.0') !== -1 ? a + '-or-later' : a + '-only'
+a => a + 'only'
+a => a.replace(/(\d)$/, '-$1.0')
+a => a.replace(/(-| )?(\d)$/, '-$2-Clause')
+a => a.replace(/(-| )clause(-| )(\d)/, '-$3-Clause')
+a => a.replace(/\b(Modified|New|Revised)(-| )?BSD((-| )License)?/i, 'BSD-3-Clause')
+a => a.replace(/\bSimplified(-| )?BSD((-| )License)?/i, 'BSD-2-Clause')
+a => a.replace(/\b(Free|Net)(-| )?BSD((-| )License)?/i, 'BSD-2-Clause-$1BSD')
+a => a.replace(/\bClear(-| )?BSD((-| )License)?/i, 'BSD-3-Clause-Clear')
+a => a.replace(/\b(Old|Original)(-| )?BSD((-| )License)?/i, 'BSD-4-Clause')
+a => 'CC-' + a
+a => 'CC-' + a + '-4.0'
+a => a.replace('Attribution','BY').replace('NonCommercial','NC').replace('NoDerivatives','ND').replace(/ (\d)/,'-$1').replace(/ ?International/,'')
+a => 'CC-' + a.replace('Attribution','BY').replace('NonCommercial','NC').replace('NoDerivatives','ND').replace(/ (\d)/,'-$1').replace(/ ?International/,'') + '-4.0'
+```
+
+## Appendix: README contract samples and options (verbatim)
+
+These are historical examples; the indexed code, not the sample's property order, supplies the observed output contract.
 
 ```shell
 npm install -g license-checker
@@ -1302,10 +1108,10 @@ license-checker
 ├─ jshint@0.9.1
 │  └─ licenses: MIT
 ├─ lru-cache@1.0.6
-│  ├─ repository: https://github.com/isaacs/node-lru-cache
+│  ├─ repository: https://github.com/isaacs/lru-cache
 │  └─ licenses: MIT
 ├─ lru-cache@2.0.4
-│  ├─ repository: https://github.com/isaacs/node-lru-cache
+│  ├─ repository: https://github.com/isaacs/lru-cache
 │  └─ licenses: MIT
 ├─ minimatch@0.0.5
 │  ├─ repository: https://github.com/isaacs/minimatch
@@ -1314,7 +1120,7 @@ license-checker
 │  ├─ repository: https://github.com/isaacs/minimatch
 │  └─ licenses: MIT
 ├─ sigmund@1.0.0
-│  ├─ repository: https://github.com/sigmund/sigmund
+│  ├─ repository: https://github.com/isaacs/sigmund
 │  └─ licenses: UNKNOWN
 └─ yui-lint@0.1.1
    ├─ licenses: BSD
@@ -1327,7 +1133,30 @@ license-checker
    └─ licenses: MIT*
 ```
 
-```shell
+*As of v17.0.0 the `failOn` and `onlyAllow` arguments take semicolons as delimeters instead of commas. Some license names contain
+commas and it messed with the parsing*
+
+* `--production` only show production dependencies.
+* `--development` only show development dependencies.
+* `--start [path of the initial json to look for]`
+* `--unknown` report guessed licenses as unknown licenses.
+* `--onlyunknown` only list packages with unknown or guessed licenses.
+* `--json` output in json format.
+* `--csv` output in csv format.
+* `--csvComponentPrefix` prefix column for component in csv format.
+* `--out [filepath]` write the data to a specific file.
+* `--customPath` to add a custom Format file in JSON
+* `--exclude [list]` exclude modules which licenses are in the comma-separated list from the output
+* `--relativeLicensePath` output the location of the license files as relative paths
+* `--summary` output a summary of the license usage',
+* `--failOn [list]` fail (exit with code 1) on the first occurrence of the licenses of the semicolon-separated list
+* `--onlyAllow [list]` fail (exit with code 1) on the first occurrence of the licenses not in the semicolon-seperated list
+* `--packages [list]` restrict output to the packages (package@version) in the semicolon-seperated list
+* `--excludePackages [list]` restrict output to the packages (package@version) not in the semicolon-seperated list
+* `--excludePrivatePackages` restrict output to not include any package marked as private
+* `--direct look for direct dependencies only`
+
+```text
 license-checker --json > /path/to/licenses.json
 license-checker --csv --out /path/to/licenses.csv
 license-checker --unknown
@@ -1338,20 +1167,26 @@ license-checker --excludePackages 'internal-1;internal-2'
 license-checker --onlyunknown
 ```
 
-README calls the first CSV column `module_name`; implementation literal is `"module name"`. README lists custom fields `name`, `version`, `description`, `repository`, `publisher`, `email`, `url`, `licenses`, `licenseFile`, `licenseText`, `licenseModified`; users may set defaults. `customFormatExample.json` includes additional `copyright`:
+The `--customPath` option can be used with CSV to specify the columns. Note that
+the first column, `module_name`, will always be used.
 
-```json
-{
-	"name": "",
-	"version": "",
-	"description": "",
-	"licenses": "",
-	"copyright": "",
-	"licenseFile": "none",
-	"licenseText": "none",
-	"licenseModified": "no"
-}
-```
+When used with JSON format, it will add the specified items to the usual ones.
+
+The available items are the following:
+- name
+- version
+- description
+- repository
+- publisher
+- email
+- url
+- licenses
+- licenseFile
+- licenseText
+- licenseModified
+
+You can also give default values for each item.
+See an example in [customFormatExample.json](customFormatExample.json).
 
 ```js
 var checker = require('license-checker');
@@ -1376,88 +1211,3 @@ scanning ./yui-lint
 │  └─ licenses: MIT
 # ...
 ```
-
-## Feature Slices
-
-The dispatch index owns sequencing. F-001 is narrowly the **invocation/early-exit contract**, not a synthetic end-to-end feature. F-005/F-006/F-007/F-008 share `init`'s code boundary, not target architecture. Public surfaces exposed upstream are data and behaviors, not an instruction to mirror JavaScript function layout.
-
-| ID | Boundary and main acceptance behaviors | Exposes / upstream |
-|---|---|---|
-| F-001 Invocation and terminal help/version | `bin/license-checker` top-level before policy validation; command identity, stdout/stderr, help/version ordering and literal output; `tests/bin-test.js` smoke | entrypoint and early-exit contract / none (invocation context first) |
-| F-002 Flag parsing and defaults | `lib/args.js`; `tests/test.js` args groups; aliases, unknown flags/positionals, `start`, `direct`, `relativeLicensePath`, forced no color modes | parsed options / F-001 |
-| F-003 Custom format loading | `lib/index.js:parseJson` and customPath assignment in `init`; `tests/test.js`; synchronous parser returns value or Error, same chosen config reaches output | chosen format / F-002 |
-| F-004 License text and candidate discovery primitives | `lib/license.js`,`lib/license-files.js`; `tests/license.js`, `tests/license-files-test.js`; exact classifier and filename precedence | classifier and candidate sequence / none (spec after option surface by convention) |
-| F-005 Installed graph resolution | `lib/index.js:init` resolver setup/callback; `tests/test.js`, `tests/bin-test.js`; dev/depth mapping, real npm logical nodes and errors | graph + resolver diagnostics / F-002 |
-| F-006 Package record extraction | `lib/index.js:flatten/include`; `tests/test.js`; recurse/record field provenance including author/repo/license/text/copyright/notice and relative paths | records / F-003, F-004, F-005 |
-| F-007 Record selection | `lib/index.js:init` callback's post-flatten exclusion tokenization, sorted normalization/empty check, later SPDX/raw exclusion, restriction/private handling; `tests/test.js`, `tests/packages-test.js`; flag-less private override as separate FR | ordered restricted records and callback error / F-006 |
-| F-008 License policy | `bin/license-checker` policy gates and `lib/index.js:init` policy list/parser/loop; `tests/failOn-test.js`, `tests/test.js` | policy termination or pass-through / F-002, F-007 |
-| F-009 Report rendering | `lib/index.js:asTree/asSummary/asCSV/asMarkDown/print`, bin report-selection + JSON wrapper; `tests/test.js`, `tests/packages-test.js` | formatted byte string / F-002, F-003, F-007 |
-| F-010 Output delivery and scan-error diagnostics | `bin/license-checker` callback, `shouldColorizeOutput`, `lib/index.js:asFiles`; `tests/bin-test.js`,`tests/test.js`; key recolor prior to render, sink priority/missing license, path IO and stderr | process streams/files/exits / F-002, F-007, F-008, F-009 |
-
-## Domain Map
-
-`Parsed options` hold Boolean controls/string lists/native paths and a chosen custom-format value. `Package node` is normalized manifest data plus graph metadata, local package directory, and shared references. `Candidate` is one filename from a precedence bucket (not necessarily a file until lstat). `Package ID` is the concatenated name/version; `record` is an insertion-ordered property bag (license scalar or array, optional path/provenance/custom fields). `Selected report` is an ordered map of eligible notes/records and optional callback error; `sink` is stdout, a text file, or per-license file copies. Separate raw package-license inputs from final output sentinels, and separate npm selection (graph mode) from post-extraction report filters.
-
-## Flow Map
-
-argv/env/CWD → parsed options; custom JSON → selected projection; chosen policy input → trimmed nonempty policy tokens before resolver call. `start`/normalized manifest/filesystem → resolver graph; license text and filenames/paths alongside projection and graph → flatten records → tokenize `exclude` (`match`/`map`, no SPDX yet) → sorted keys and private/default/unknown rewrite → `onlyunknown` → sorted-empty error check → SPDX/raw exclusion application → package restrictions → private exclusion → conditionally run nonempty policy list → callback error plus report. Key colorization precedes renderer and delivery; debug/license warning streams are independent from report delivery. No external service is contacted at runtime by the bounded source flow.
-
-## End-to-End Pipeline
-
-1. CLI boot (F-001), parse raw argv/defaults (F-002); F-001 help/version gates after parsing.
-2. CLI preflight policy incompatibility/commas (F-008); init logs scan and reads optional custom format (F-003); construct resolver options (F-005) and policy lists (F-008).
-3. Resolve npm package graph (F-005); per-package inference and candidates (F-004) support record extraction (F-006).
-4. After flatten, tokenize the exclusion string; then sort, normalize, apply `onlyunknown`, check sorted emptiness, apply SPDX/raw exclusions and restrict (F-007). Enforce only a nonempty selected policy list (F-008); if still running invoke callback with result/error.
-5. Callback error diagnostics and ANSI key transformation (F-010), choose and compute report (F-009), choose sink and deliver (F-010). Ordinary completion implicitly status 0.
-
-## Risk Map
-
-- **High — graph identity/depth:** npm graph isn't physical walk; missing and invalid nodes, hoisted aliases, cycles, dev closure, symlinks, root records, prerelease range behavior. Keep manifest normalization and need marking separate.
-- **High — finder/policy divergence:** copy regex and `.indexOf` scalar/array semantics; `Undefined`/`UNKNOWN`/`UNLICENSED` distinct; ANSI changes string equality; valid exclusion partition may yield an invalid empty expression.
-- **High — byte identity:** object insertion order, custom default overwrite, boxed malformed inputs, JS string coercion, ANSI color scope and copy names, terminal line endings, throw vs return Error, mutable last notice value.
-- **High — test environment:** source tests scan old installed versions and assert results dependent on that footprint. Recreate underlying behavior and declared outputs with explicit inputs; no running source or generating source goldens. See fixture availability below.
-- **Moderate — filesystem handling:** pattern selection before lstat, relative copy paths resolve from working directory, output writes not transactional, platform-sourced errors must keep code-determined message portions. Non-target OS and runtime stack/invalid-Unicode formatting excluded.
-
-## Open Questions
-
-- Historical test inputs `locale`, root license bytes, and exact old graph with `abbrev@1.0.9` are not indexed. Assertions remain evidence; use them to derive equivalent focused fixtures, not to assume today’s graph is that environment. No active item is blocked by these gaps.
-- Node version and OS-native diagnostic wording/order are not pinned in `package.json`. Error type, failing operation and code-generated fragments are captured; exact native phrasing and Error enumerable property order where the runtime produces it (e.g. FS failures with `errno`, `code`, `syscall`, `path`, and custom JSON parse errors) are **uncertain**. Errors remain values in `parseJson`; ordinary `Error('did not specify a path')` has standard `message` as nonenumerable, not an invented JSON default. JSON malformed input errors differ with runtime; do not assume all errors have the same own keys.
-- Third-party installed metadata has no lockfile evidence. Exact data tables/edge cases for semver, hosted-git-info, and indirectly used package-normalizer helpers should be taken from indexed package implementations when choosing replacements; observed caller behavior and fixture derivations are recorded above. `nopt` path/home falls back to Node OS APIs via `osenv` (no separate app `HOME` precedence).
-
-## Evidence Pointers
-
-- CGC `MATCH (f:File) … RETURN f.path,size(f.source)`, whole-file read using `ENDS WITH`; `lib/index.js` and `tests/test.js` retrieved in two contiguous pieces. `list_indexed_repositories` identifies `/workspace`.
-- `bin/license-checker` invocation/callback/sinks and `lib/args.js` options; `lib/license.js` classifier; `lib/license-files.js` filenames; `lib/index.js` extraction 27–259, init 261–469, render/export 471 onward. CodeGraphContext `find_callees` and `Function`/`CALLS` inventory supplemented by whole bodies for callbacks and unresolved imports.
-- `README.md`, `package.json`, `customFormatExample.json` document the source invocation and versions. `CHANGELOG.md` v25.0.0 records the addition/documentation of `--start` and depth; v25.0.1 includes README update. Source implementation determines current contract.
-- `tests/bin-test.js`, `tests/failOn-test.js`, `tests/packages-test.js`, `tests/license-files-test.js`, `tests/license.js`, `tests/test.js`; fixture paths in Source Test Inventory.
-
-## Use Cases
-
-- Discover available options/version (F-001/F-002).
-- Audit installed licenses from current or supplied directory; select production/development/direct scan (F-002/F-004/F-005/F-006).
-- Customize fields, inspect evidence files and focus unknowns (F-003/F-004/F-006/F-007).
-- Exclude licenses/packages and check acceptable licenses before report delivery (F-007/F-008).
-- Read a tree/summary, export JSON/CSV/Markdown or gather license texts on disk (F-009/F-010).
-
-## App Tasks
-
-Inspect (“what is installed?”); investigate (“where did this license come from?”); restrict (“show only relevant packages and guesses”); enforce (“fail CI on policy violation”); share (“emit a readable, structured or file-based report”). All correspond to the same executable without subcommand dispatch.
-
-## Requirements Task List
-
-| Task | Requirement + evidence |
-|---|---|
-| R-001 | Command identity and help/version short-circuits, exact diagnostics and status. `bin/license-checker` help/version branches. |
-| R-002 | Typed permissive argv and option normalization. `lib/args.js`; nopt/source defaults tests. |
-| R-003 | Load/propagate custom format or returned error without inventing user-facing error. `init` and `parseJson`; JSON parsing tests. |
-| R-004 | Classify SPDX/text and identify precedence candidates faithfully. Both license helpers and their unit tests. |
-| R-005 | Use normalized installed graph semantics, including root, depth, scope, missingness and flags. `init` reader options and read-installed contract. |
-| R-006 | Assemble/recurse with ordered fields; preserve declaration, text, URL and author precedence, copyright/notice/path/custom. `flatten` and extraction tests. |
-| R-007 | Sort and apply private sentinel override (independent of private exclusion), unknown/onlyunknown, excludes, exact package restrictions and callback error. `init` after flatten + packages tests. |
-| R-008 | Validate policy flags and apply exact first-violation semantics after selection. bin and `init` policy branches + failOn and onlyAllow tests. |
-| R-009 | Render JSON, default/custom CSV and Markdown, tree/summary with source-specific formatting. bin + `as*` methods and source formatting tests. |
-| R-010 | Choose sink, colorize keys under source conditions, copy per-license files or write/print formatted output, surface diagnostics and failures. bin callback/asFiles tests. |
-
-## Feature-to-Task Mapping
-
-F-001→R-001, F-002→R-002, F-003→R-003, F-004→R-004, F-005→R-005, F-006→R-006, F-007→R-007, F-008→R-008, F-009→R-009, F-010→R-010. Test IDs are the verbatim test names in Source Test Inventory. Shared use cases are composed through the End-to-End Pipeline rather than a synthetic dispatch item.

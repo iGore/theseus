@@ -1,107 +1,107 @@
-# Implementation Plan: Custom Format Loading (F-003)
+# Implementation Plan: Load a custom format
 
-**Date**: 2026-12-27 | **Spec**: [SPEC.md](SPEC.md)  
-**Input**: [Architecture](../ARCHITECTURE.md), [F-002 plan](../flag-parsing/PLAN.md).
+**Date**: 2026-12-28 | **Spec**: [SPEC.md](SPEC.md) | **Architecture**: [ARCHITECTURE.md](../ARCHITECTURE.md)
+**Input**: F-002; dependency: [F-001 plan](../cli-invocation/PLAN.md).
 
 ## Summary
 
-Load a truthy custom path synchronously before graph reading, replacing the existing format with any parsed JSON value or a truthy error value. Preserve absence when no load occurs, ordered JavaScript value semantics, and the selected value for the later record and report stages. No loader output, callback error, fabricated scan result, or source execution.
+Load arbitrary ordered JSON or an Error-as-data value before traversal, replacing a direct custom format only when `customPath` is truthy. Extend F-001's JS values and filesystem adapter; expose the actual typed layout at the command handoff without inventing a report or running the source.
 
 ## Progress Checklist
 
-- [x] Planning scope confirmed against `SPEC.md` and F-002
-- [x] Technical context and decisions recorded
-- [x] Bottom-up work packages and dependencies documented
-- [x] Validation and deferred cross-stage checks captured
-- [ ] Implement and verify packages test-first
+- [x] Scope checked against all stories, FR-001–006 and architecture.
+- [x] Technical decisions, bottom-up dependencies and test mapping recorded.
+- [x] Validation and downstream integration limitations recorded.
+- [ ] Decompose into test-first function tasks, implement and validate.
 
 ## Decision Log
 
-- [x] Reuse F-002 `jsvalue` value, property, identity and truthiness operations and `argv`/command wiring; extend `jsvalue` for ordered JSON and Error values, not a second representation.
-- [x] Use `encoding/json` token plumbing with explicit JS-compatible ordered insertion, number conversion, complete-input validation and UTF-8 handling; do not strip a BOM.
-- [x] Inject `ReadFile` into `customfmt.New`; errors are returned as data, not through the scan callback or an ordinary fatal Go error lane.
-- [x] Until later consumers exist, command tests inspect the real selected stage value; the executable test exercises an available real early exit, not a fake scan.
+- [x] Reuse F-001 `jsvalue.Value`, ordered `Object`, `Truthy`, `cli.Options`, `localfs.OS`, `run` and early dispatch; extend rather than duplicate them.
+- [x] Use `encoding/json` lexical primitives with local ordered construction and JS compatibility, not map decoding, default error wording or the manifest parser wrapper.
+- [x] `layout.Loader{ReadFile: fs.ReadFile}` returns a `jsvalue.Value`; failures are values, not Go scan errors. Preserve absence versus null and object identity for retained direct values.
+- [x] Selected historical V8 and POSIX diagnostics in the spec are uncertain baseline assumptions, not claims about the current host. Explicitly translate required fixture errors rather than assuming Darwin errno numbers equal the specified baseline.
+- [x] F-004 inserts scan-start logging ahead of layout later; F-002 adds no fake logging, resolver, projection or output.
 
 ## Open Questions
 
-- [ ] **Blocked: TC-001 full historical integration** requires F-006 records and the unspecified historical runner/installed graph. Test its stated predicates with a controlled graph when those stages exist; do not claim a historical run or invent its inputs.
-- [ ] **Blocked: null-root end-to-end diagnostic** requires F-005/F-006 and final command completion. At their integration, verify the invariant uncaught TypeError at `repository`; only use the SPEC's modern-V8 wording as its explicitly named illustrative profile.
+- [x] No unresolved planning blocker; specified error examples are selected baselines despite their documented uncertainty.
+- [ ] TC-001–003 historical record assertions require F-004 and the historical installation fixture. Preserve their exact assertions for full integration when available; the FR-006 recording-consumer test is an independent boundary test, not a claim that those assertions pass.
 
 ## Technical Context
 
-**Language/Version**: Go 1.27, module `theseus/license-checker`.  
-**Primary Dependencies**: Go standard library (`encoding/json`, `os`, `errors`); F-002 `internal/jsvalue` and existing command/parser.  
-**Storage**: synchronous local file read; values in memory only.  
-**Testing**: `testing`, `t.TempDir`, injected reads and captured streams, `os/exec`; no original system execution or golden comparison.  
-**Target Platform**: Darwin arm64, local Unix filesystem; Native-JSON is a named diagnostic profile.  
-**Project Type**: CLI and internal libraries.  
+**Language/Version**: Go, workspace toolchain observed 1.27.5.  
+**Primary Dependencies**: standard library `encoding/json`, `os`, `errors`, `syscall`, `unicode/utf16`, and F-001 compatibility packages.  
+**Storage**: synchronous local filesystem reads; no persistent output.  
+**Testing**: test-first `testing`, temporary fixtures, injected reader and recording consumer; command `run` and target-only `os/exec`; `go test ./...`, `go test -race ./...`, `go build ./cmd/license-checker`.  
+**Target Platform**: Darwin arm64, POSIX semantics; specified historical diagnostics are compatibility baselines.  
+**Project Type**: native Go CLI, module `theseus/license-checker`.  
 **Performance Goals**: none specified.  
-**Constraints**: preserve value and error categories, native-visible metadata where applicable, own-key order, truthiness and silent loader; no report or scan simulation. Native message spelling is not pinned.  
-**Scale/Scope**: one optional format file of arbitrary JSON root type; no format validation or record projection.
+**Constraints**: no Node/JS engine, source execution, source installation, source-generated golden files, validation schema or fabricated scan/report.  
+**Scale/Scope**: one custom-layout stage; arbitrary JSON and loader errors, not traversal or report rendering.
 
 ## Project Structure
 
 ```text
-specs/custom-format/{SPEC.md,PLAN.md,TASKS.md}  # TASKS.md later
+specs/custom-format/
+├── SPEC.md
+├── PLAN.md
+└── TASKS.md                    # later Task Decomposer output
 target/
-├── cmd/license-checker/{main.go,main_test.go}
+├── cmd/license-checker/main.go # F-001 executable; extend run
 └── internal/
-    ├── jsvalue/   # F-002 values; ordered JSON input and error representation here
-    ├── argv/      # F-002 parsed options, reused
-    ├── diag/      # F-002 diagnostic representation, reused where applicable
-    └── customfmt/ # injected file reader, parse and selection
+    ├── cli/                    # F-001 option accessors
+    ├── jsvalue/                # F-001 values; ordered JSON and Error extension
+    ├── localfs/                # F-001 adapter; add ReadFile
+    └── layout/                 # loader and Apply
 ```
 
-**Structure Decision**: Use the architecture's concrete packages and existing composition root. Keep an optional property separate from a present null or undefined value; expose selected values unchanged to future consumers. Names below are decomposition targets, not new CLI API.
+**Structure Decision**: Follow architecture boundaries and F-001 plan. Names below are implementation seams, not additional CLI features.
 
 ## Work Packages
 
-Write each function's tests first. TC identifiers refer to the source predicates in this SPEC; additional acceptance tests must not be presented as stronger historical assertions.
+Each package is test-first. Dependencies list both local packages and F-001's already planned interfaces. Source test IDs identify the historical tests exercised, or explicitly note when coverage is at a later boundary.
 
-### WP1 — Error-as-value construction
+### WP01 — Error values and filesystem read
 
-- [ ] Extend `jsvalue` with `NewErrorValue` and error property access, reusing F-002 `NewValue`, `Get`, `Set`, `OwnKeys`, and `Truthy`. Preserve kind, message, identity and applicable enumerable own properties without adding enumerable message/stack defaults. Map read errors via `errors.Is`/`errors.As` to source-visible category, operation and path, including POSIX missing-file `ENOENT`, `open`, supplied path; preserve available underlying details without printing Go wrapping prefixes.
-- Functions: `NewErrorValue`, `MapReadError`; depend on F-002 primitives, no F-003 functions.
-- Tests: **TC-004, TC-005** predicates; fresh distinct non-string errors, truthiness, absence of injected enumerable defaults, injected filesystem failures and metadata.
-
+- [ ] Extend `jsvalue.NewError`/`NewSyntaxError` and Error property access to retain type, truthiness, non-enumerable message/stack, inherited name, and ordered enumerable pairs; distinguish errors from empty objects. Add `localfs.OS.ReadFile` preserving operation, path and underlying cause for adaptation.
+- Functions depended on: F-001 `jsvalue.Value`, `Object.Set/Keys`; Go filesystem primitives. Source tests: TC-005–007 error type foundations; FR-002/004 fixtures, ENOENT versus EACCES versus EPERM.
 Depends: none
 
-### WP2 — Ordered JSON value decoding
+### WP02 — JSON lexical and diagnostic leaves
 
-- [ ] Add `DecodeJSONValue` and its token/value helpers in `jsvalue`: accept every JSON root, convert numbers to JS number semantics, preserve insertion slots on duplicate keys, enumerate integer-index keys first through F-002 `OwnKeys`, and reject trailing input and BOM. Decode bytes as Node UTF-8 text before parsing; invalid Unicode runtime handling is outside the workspace gate. Construct a SyntaxError value on malformed input, preserving relevant parse category and position without inventing a fixed Node message.
-- Functions: token/number helpers are leaves over F-002 values; `DecodeJSONValue` composes them and WP1 error construction.
-- Tests: **TC-002, TC-003** predicates and exact 143-byte correct and 116-byte broken fixtures; broken first offending quote offset 16; duplicate keys, integer-key order, nested values, primitives, arrays, null, trailing garbage and canonical/BOM pair under Native-JSON profile.
+- [ ] Implement `jsvalue.JSONTokens` and `jsvalue.JSONSyntaxError` helpers for JSON lexical decoding, JS number/string semantics and legacy-baseline diagnostics including UTF-16 offsets; require a complete document and reject malformed input. Preserve native-compatible UTF-8 read semantics without applying manifest error enhancement.
+- Functions depended on: WP01 Error constructors; `encoding/json`, `unicode/utf16`. Source tests: TC-005; empty/`{` and exact TC-005 malformed bytes, plus trailing input and scalar lexical cases.
+Depends: WP01
 
-Depends: WP1
+### WP03 — Ordered JSON value construction
 
-### WP3 — Synchronous loader
+- [ ] Implement `jsvalue.ParseJSON` and recursive value/object/array construction using the lexical helpers. Preserve null, booleans, numbers, strings, arrays, nested objects, duplicate-key overwrite slots and JS integer-index enumeration before insertion-ordered keys; return syntax Error as data on failure.
+- Functions depended on: WP02 token and syntax helpers; F-001 `Object.Set/Keys` and value constructors. Source tests: TC-004–005; FR-003/005 six-field fixture, `null`, `false`, array, string, number, ordered numeric keys and falsy fields.
+Depends: WP02
 
-- [ ] Implement `New` and `ParseJSON` in `customfmt`. Reject every non-string argument with a fresh error without reading; pass every string including `""` unchanged to injected `ReadFile`, then decode; return read/parse errors as values. No stream writes, throw, process exit, or fallback object.
-- Functions: `New`, `ParseJSON`; call `MapReadError`, `DecodeJSONValue`, and F-002 type/value helpers.
-- Tests: **TC-002–TC-005** using exact fixtures and controlled absent file; successful four-field fixture, all primitive roots, `""` direct read, read failure, invalid JSON, no-read non-string and captured silent streams.
+### WP04 — Loader and read-error adaptation
 
-Depends: WP1, WP2
+- [ ] Implement `layout.ReadErrorValue` and `layout.Loader.ParseJSON`: reject non-string inputs with the specified Error; synchronously read any string including `""`; return parsed value or compatible filesystem Error as data. Preserve specified code, syscall, path, errno and property order and never introduce manifest-parser properties.
+- Functions depended on: WP01 Error and `ReadFile`, WP03 `ParseJSON`. Source tests: TC-004–007 exact fixtures; missing, denied-open, empty-path, malformed and direct null acceptance cases.
+Depends: WP01, WP03
 
-### WP4 — Select and mutate format
+### WP05 — Conditional assignment and consumer boundary
 
-- [ ] Implement `SelectFormat` with optional/present `CustomPath` and `CustomFormat` values: use F-002 `Truthy`; only on a truthy path call `ParseJSON` and replace the format, including errors and null; otherwise preserve prior value and absence. Return the same selected value/reference for later flatten and rendering, not a copy or callback error.
-- Functions: `SelectFormat` depends on `ParseJSON` and F-002 `Truthy`/property mutation.
-- Tests: **TC-001 initialization portion**, **TC-005** for truthy non-string; collision, falsy/absent no-read, null root, arrays, error identity and unchanged pass-through; verify loading failure does not enter callback lane. Later F-006 owns projection.
+- [ ] Implement `layout.Loader.Apply(path, existing)` using F-001 `Truthy`: truthy path replaces the prior value even with an Error or null; falsy/absent path does not read and retains existing value/absence. Test an injected recording consumer with the two unchanged FR-006 records and schema D, and direct format retention.
+- Functions depended on: WP04 `Loader.ParseJSON`; F-001 `Truthy` and ordered value semantics. Source tests: TC-001–003 boundary contribution only; historical projections remain downstream. Also FR-001/006 collision, no-read and exact key order.
+Depends: WP04
 
-Depends: WP3
+### WP06 — Executable composition and verification
 
-### WP5 — Command wiring and executable verification
-
-- [ ] Add `loadFormat` in `target/cmd/license-checker/main.go` at scan initialization after the preflight insertion point and before graph-reading insertion point, using `customfmt.New(os.ReadFile)` and F-002 parsed options. Retain the selected actual value for F-006/F-009; do not introduce a graph, fake consumer, probe flag, report, or callback diagnostic. F-005 later inserts its scan log before this stage.
-- [ ] Command tests exercise the wired stage with the SPEC four-field file and compare the actual ordered selected value, overwritten prior value, silence and error-as-data; assert early exits happen before file reads. Verify **TC-001 initialization portion** and **TC-002–TC-005** remain covered; full TC-001 and null-root downstream behavior remain blocked as above.
-- [ ] Run `cd target && go test ./...`, build `./cmd/license-checker` to a temporary path, and run the built executable with `--help --customPath <fixture>` using the SPEC four-field file: assert F-001 help stderr, empty stdout and status 0, and no scan. This verifies actual executable early-exit wiring, not execution of `loadFormat`; command tests verify that stage until real downstream stages exist. Do not execute the source.
-- Functions: `loadFormat`, updated `run`/`main`; calls F-002 `parseInvocation`/F-001 `earlyExit` and WP4 `SelectFormat`.
-
-Depends: WP4
+- [ ] Extend `target/cmd/license-checker/main.go` `run` after F-001 parse/dispatch: construct the real loader with `localfs.OS.ReadFile`, call `Apply` once and return/use the actual typed boundary result. Command tests capture the same value and verify load before the future resolver, unchanged early exits and no scan I/O on terminal dispatch. Do not introduce a production fake consumer or fabricate output.
+- [ ] Build and run the executable with a temporary file containing the SPEC's exact six-field `/audit/layout.json` content, passed via `--customPath`; assert no invented report or error output at this milestone. In command-level tests using the same `run`, assert its complete ordered typed layout and the FR-006 recording boundary; the executable intentionally does not print that intermediate value. Also run the F-001 worked `-vh --failOn MIT --onlyAllow ISC` example and verify exact help stderr, empty stdout and status 0.
+- Functions depended on: WP05 `Apply`, F-001 `cli.Parse`, `cli.Dispatch`, `run` and process adapter. Source tests: TC-003 handoff contribution; TC-001–003 full historical record assertions deferred as above.
+Depends: WP05
 
 ## Validation and Gates
 
-- [ ] Exercise all seven algorithm branches, all five source predicates at their available boundaries, exact fixture bytes, stream silence and no file writes; retain blocked full integration checks above.
-- [ ] Check parse acceptance, ordered properties, error values and options mutation independently; do not infer whole scan success from stage tests.
-- [x] `/memory/constitution.md` and `.specify/extensions.yml` absent; no hooks. No `.specify/scripts` setup or context-update scripts found; predecessor plan records the repository setup-script check.
-- [x] Post-design gate: no separate design artifact is needed for this bounded internal interface; SPEC and architecture specify it. The deferred cross-stage checks remain recorded without changing frozen artifacts.
+- [ ] Cover every story and FR with table-driven tests; check exact values, JS key order, no-read branch, error identity/type/properties and no scan-error conversion.
+- [ ] Exercise ENOENT and actual EACCES using an unprivileged process where the environment permits; if unavailable record the verification limitation, not a simulated permission test as actual evidence. Use injected read failures additionally for deterministic error adaptation.
+- [ ] From `target/`, run `go test ./...`, `go test -race ./...`, `go build ./cmd/license-checker`, then the built executable examples in WP06. Fixture paths may use temp-directory adapters; do not run the source.
+- [ ] At F-004/F-007 integration, re-run the historical TC-001–003 assertions when their stated fixture exists; do not claim reconstructed historical `R` from synthetic records.
+- [x] Rechecked workflow: no constitution or `.specify/extensions.yml` found; no before/after plan hooks. No repository setup or agent-context update scripts found (`scripts/record-reference.py` is not one). No additional design artifact is needed: the SPEC and architecture already specify the data and boundary; no external interface is introduced. No `TASKS.md` or target code created.

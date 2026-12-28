@@ -1,56 +1,44 @@
 package selection
 
 import (
+	"slices"
 	"strings"
 	"theseus/license-checker/internal/jsvalue"
 	"theseus/license-checker/internal/records"
 )
 
-func FilterPackages(table *records.Table, packages, excluded string, private bool) *records.Table {
-	result := records.NewTable()
-	if packages == "" {
-		for _, r := range table.Records {
-			result.Set(r)
-		}
-	} else {
-		for _, r := range table.Records {
-			for _, id := range strings.Split(packages, ";") {
-				if r.ID == id {
-					result.Set(r)
-				}
+func RestrictPackages(filtered *records.Set, packages, excluded string) *records.Set {
+	out := filtered
+	if packages != "" {
+		out = records.NewSet()
+		tokens := strings.Split(packages, ";")
+		for _, k := range filtered.Keys() {
+			if slices.Contains(tokens, k) {
+				v, _ := filtered.Get(k)
+				out.Set(k, v)
 			}
 		}
 	}
 	if excluded != "" {
-		result = records.NewTable()
-		ids := strings.Split(excluded, ";")
-		for _, r := range table.Records {
-			found := false
-			for _, id := range ids {
-				if r.ID == id {
-					found = true
-					break
-				}
-			}
-			if !found {
-				result.Set(r)
+		out = records.NewSet()
+		tokens := strings.Split(excluded, ";")
+		for _, k := range filtered.Keys() {
+			if !slices.Contains(tokens, k) {
+				v, _ := filtered.Get(k)
+				out.Set(k, v)
 			}
 		}
 	}
-	if private {
-		filtered := records.NewTable()
-		for _, r := range result.Records {
-			p := false
-			for _, f := range r.Fields {
-				if f.Key == "private" {
-					p = jsvalue.Truthy(jsvalue.NewValue(f.Value))
-				}
-			}
-			if !p {
-				filtered.Set(r)
+	return out
+}
+func DeletePrivate(filtered, restricted *records.Set) *records.Set {
+	for _, k := range filtered.Keys() {
+		if r, ok := restricted.Get(k); ok {
+			p, _ := r.Get("private")
+			if jsvalue.Truthy(p) {
+				restricted.Delete(k)
 			}
 		}
-		result = filtered
 	}
-	return result
+	return restricted
 }

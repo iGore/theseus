@@ -1,7 +1,16 @@
 package policy
 
-import "theseus/license-checker/internal/diag"
+type Lists struct {
+	Fail  []string
+	Allow []string
+}
 
-type Policy struct{ console *diag.Console }
-
-func New(console *diag.Console) *Policy { return &Policy{console: console} }
+func Prepare(failOn, onlyAllow string) Lists {
+	l := Lists{Fail: []string{}, Allow: []string{}}
+	if failOn != "" {
+		l.Fail = SplitTokens(failOn)
+	} else if onlyAllow != "" {
+		l.Allow = SplitTokens(onlyAllow)
+	}
+	return l
+}

@@ -1,23 +1,20 @@
 package spdx
 
+// Parser ported from spdx-expression-parse 3.0.1 (MIT).
 import "errors"
 
-// TypeError identifies a source parser failure caused by reading a null token.
-type TypeError struct{ Message string }
-
-func (e *TypeError) Error() string { return "TypeError: " + e.Message }
-
 type Expression struct {
-	License     string
-	Plus        bool
-	Exception   string
-	Left, Right *Expression
-	Conjunction string
+	License     string      `json:"license,omitempty"`
+	Plus        bool        `json:"plus,omitempty"`
+	Exception   string      `json:"exception,omitempty"`
+	Left        *Expression `json:"left,omitempty"`
+	Conjunction string      `json:"conjunction,omitempty"`
+	Right       *Expression `json:"right,omitempty"`
 }
 type parser struct {
-	tokens     []Token
-	index      int
-	expression func(*parser) (*Expression, error)
+	tokens      []Token
+	index       int
+	parseNested func() (*Expression, error)
 }
 
 func (p *parser) token() *Token {
@@ -26,42 +23,42 @@ func (p *parser) token() *Token {
 	}
 	return &p.tokens[p.index]
 }
-func (p *parser) operator(s string) bool {
+func (p *parser) op(op string) bool {
 	t := p.token()
-	if t != nil && t.Type == "OPERATOR" && t.String == s {
+	if t != nil && t.Type == "OPERATOR" && t.String == op {
 		p.index++
 		return true
 	}
 	return false
 }
-func parseAtom(p *parser) (*Expression, error) {
-	if p.operator("(") {
-		node, err := p.expression(p)
+func (p *parser) atom() (*Expression, error) {
+	if p.op("(") {
+		e, err := p.parseNested()
 		if err != nil {
 			return nil, err
 		}
-		if !p.operator(")") {
-			return nil, errors.New("Expected `)`")
+		if !p.op(")") {
+			return nil, errors.New("Error: Expected `)`")
 		}
-		if node != nil {
-			return node, nil
+		if e != nil {
+			return e, nil
 		}
 	}
 	t := p.token()
 	if t == nil {
-		return nil, &TypeError{"Cannot read properties of null (reading 'type')"}
+		return nil, errors.New("TypeError: Cannot read properties of null (reading 'type')")
 	}
 	begin := p.index
 	ref := ""
 	if t.Type == "DOCUMENTREF" {
-		ref = "DocumentRef-" + t.String + ":"
 		p.index++
-		if !p.operator(":") {
-			return nil, errors.New("Expected `:` after `DocumentRef-...`")
+		ref = "DocumentRef-" + t.String + ":"
+		if !p.op(":") {
+			return nil, errors.New("Error: Expected `:` after `DocumentRef-...`")
 		}
 		t = p.token()
 		if t == nil {
-			return nil, &TypeError{"Cannot read properties of null (reading 'type')"}
+			return nil, errors.New("TypeError: Cannot read properties of null (reading 'type')")
 		}
 	}
 	if t.Type == "LICENSEREF" {
@@ -70,68 +67,59 @@ func parseAtom(p *parser) (*Expression, error) {
 	}
 	p.index = begin
 	t = p.token()
-	if t != nil && t.Type == "LICENSE" {
+	if t.Type == "LICENSE" {
 		p.index++
-		node := &Expression{License: t.String}
-		node.Plus = p.operator("+")
-		if p.operator("WITH") {
+		e := &Expression{License: t.String}
+		e.Plus = p.op("+")
+		if p.op("WITH") {
 			t = p.token()
 			if t == nil || t.Type != "EXCEPTION" {
-				return nil, errors.New("Expected exception after `WITH`")
+				return nil, errors.New("Error: Expected exception after `WITH`")
 			}
 			p.index++
-			node.Exception = t.String
+			e.Exception = t.String
 		}
-		return node, nil
+		return e, nil
 	}
 	return nil, nil
 }
-func parseAnd(p *parser) (*Expression, error) {
-	left, err := parseAtom(p)
+
+func (p *parser) expression() (*Expression, error) { return p.binary("OR", p.and) }
+func (p *parser) and() (*Expression, error)        { return p.binary("AND", p.atom) }
+func (p *parser) binary(op string, next func() (*Expression, error)) (*Expression, error) {
+	left, err := next()
 	if err != nil || left == nil {
 		return left, err
 	}
-	if !p.operator("AND") {
+	if !p.op(op) {
 		return left, nil
 	}
-	right, err := parseAnd(p)
+	right, err := p.binary(op, next)
 	if err != nil {
 		return nil, err
 	}
 	if right == nil {
-		return nil, errors.New("Expected expression")
+		return nil, errors.New("Error: Expected expression")
 	}
-	return &Expression{Left: left, Right: right, Conjunction: "and"}, nil
+	conjunction := "and"
+	if op == "OR" {
+		conjunction = "or"
+	}
+	return &Expression{Left: left, Conjunction: conjunction, Right: right}, nil
 }
-func parseOr(p *parser) (*Expression, error) {
-	left, err := parseAnd(p)
-	if err != nil || left == nil {
-		return left, err
-	}
-	if !p.operator("OR") {
-		return left, nil
-	}
-	right, err := parseOr(p)
+func Parse(input string) (*Expression, error) {
+	tokens, err := Scan(input)
 	if err != nil {
 		return nil, err
 	}
-	if right == nil {
-		return nil, errors.New("Expected expression")
-	}
-	return &Expression{Left: left, Right: right, Conjunction: "or"}, nil
-}
-func (e *Engine) Parse(input string) (*Expression, error) {
-	tokens, err := e.Scan(input)
+	p := parser{tokens: tokens}
+	p.parseNested = p.expression
+	e, err := p.expression()
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{tokens: tokens, expression: parseOr}
-	node, err := parseOr(p)
-	if err != nil {
-		return nil, err
+	if e == nil || p.index < len(tokens) {
+		return nil, errors.New("Error: Syntax error")
 	}
-	if node == nil || p.index < len(tokens) {
-		return nil, errors.New("Syntax error")
-	}
-	return node, nil
+	return e, nil
 }

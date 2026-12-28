@@ -1,56 +1,34 @@
 package jsvalue
 
-import (
-	"math"
-	"testing"
-)
+import "testing"
 
-func TestNewValue(t *testing.T) {
-	if NewValue(nil).Kind != Null || NewValue(false).Kind != Boolean || NewValue(false).Data != false {
-		t.Fatal("incorrect null or boolean")
-	}
-	if v := NewValue(math.Inf(1)); v.Kind != Number || !math.IsInf(v.Data.(float64), 1) {
-		t.Fatal("infinity lost")
-	}
-	if Undefined.Kind == Null {
-		t.Fatal("undefined confused with null")
+func TestDistinctKinds(t *testing.T) {
+	values := []Value{Undefined(), Null(), Bool(false), String("false")}
+	seen := map[Kind]bool{}
+	for _, v := range values {
+		if seen[v.Kind] {
+			t.Fatalf("duplicate kind %v", v.Kind)
+		}
+		seen[v.Kind] = true
 	}
 }
-
 func TestTruthy(t *testing.T) {
-	for _, v := range []Value{Undefined, NewValue(nil), NewValue(false), NewValue(0), NewValue(""), NewValue(math.NaN())} {
-		if Truthy(v) {
-			t.Fatalf("truthy: %#v", v)
-		}
-	}
-	for _, v := range []Value{NewValue("false"), NewValue(struct{}{}), NewValue(math.Inf(1))} {
-		if !Truthy(v) {
-			t.Fatalf("falsy: %#v", v)
+	for _, tc := range []struct {
+		v    Value
+		want bool
+	}{{Undefined(), false}, {Null(), false}, {Bool(false), false}, {Number(0), false}, {String(""), false}, {String("false"), true}, {Array(nil), true}} {
+		if got := Truthy(tc.v); got != tc.want {
+			t.Errorf("%#v: %v", tc.v, got)
 		}
 	}
 }
-
 func TestToString(t *testing.T) {
 	for _, tc := range []struct {
 		v    Value
 		want string
-	}{
-		{NewValue(true), "true"}, {NewValue(nil), "null"},
-		{NewValue([]Value{NewValue("a"), NewValue(nil), NewValue("b")}), "a,,b"},
-	} {
+	}{{Bool(false), "false"}, {Null(), "null"}, {Array([]Value{Number(1), Number(2)}), "1,2"}} {
 		if got := ToString(tc.v); got != tc.want {
-			t.Fatalf("got %q want %q", got, tc.want)
-		}
-	}
-}
-
-func TestCompareUTF16(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{{"a", "b", -1}, {"😀", "\ue000", -1}, {"same", "same", 0}, {"b", "a", 1}} {
-		if got := CompareUTF16(tc.a, tc.b); got != tc.want {
-			t.Fatalf("%q %q: %d", tc.a, tc.b, got)
+			t.Errorf("%#v: %q want %q", tc.v, got, tc.want)
 		}
 	}
 }

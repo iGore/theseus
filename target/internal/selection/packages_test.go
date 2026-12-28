@@ -3,23 +3,43 @@ package selection
 import (
 	"reflect"
 	"testing"
+	"theseus/license-checker/internal/jsvalue"
 	"theseus/license-checker/internal/records"
 )
 
-func TestFilterPackages(t *testing.T) {
-	table := &records.Table{Records: []records.Record{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "@scope/a@1"}, {ID: "p", Fields: []records.Field{{Key: "private", Value: true}}}}}
-	for _, c := range []struct {
-		p, x string
-		priv bool
+func TestRestrictPackages(t *testing.T) {
+	s := records.NewSet()
+	s.Set("desk@1.0.0", jsvalue.NewObject())
+	s.Set("f@1.0.0", jsvalue.NewObject())
+	for _, tc := range []struct {
+		p, e string
 		want []string
-	}{{"a", "b", false, []string{"a", "c", "@scope/a@1", "p"}}, {"a;b", "", false, []string{"a", "b"}}, {"b;a", "", false, []string{"a", "b"}}, {"a; b", "", false, []string{"a"}}, {"@scope/a@1", "", false, []string{"@scope/a@1"}}, {"p", "", true, nil}} {
-		r := FilterPackages(table, c.p, c.x, c.priv)
-		var got []string
-		for _, v := range r.Records {
-			got = append(got, v.ID)
+	}{{" desk@1.0.0", "", nil}, {"desk@1.0.0", "", []string{"desk@1.0.0"}}, {"desk@1.0.0;f@1.0.0", "desk@1.0.0", []string{"f@1.0.0"}}} {
+		got := RestrictPackages(s, tc.p, tc.e).Keys()
+		if len(got) != len(tc.want) || (len(got) > 0 && !reflect.DeepEqual(got, tc.want)) {
+			t.Fatalf("%+v: %v", tc, got)
 		}
-		if !reflect.DeepEqual(got, c.want) {
-			t.Fatalf("%+v: %v", c, got)
-		}
+	}
+}
+func TestDeletePrivate(t *testing.T) {
+	s := records.NewSet()
+	for _, tc := range []struct {
+		k string
+		p bool
+	}{{"a", true}, {"b", false}} {
+		o := jsvalue.NewObject()
+		o.Set("private", jsvalue.Bool(tc.p))
+		s.Set(tc.k, o)
+	}
+	r := RestrictPackages(s, "", "")
+	if got := DeletePrivate(s, r).Keys(); !reflect.DeepEqual(got, []string{"b"}) {
+		t.Fatal(got)
+	}
+	one := records.NewSet()
+	o := jsvalue.NewObject()
+	o.Set("private", jsvalue.Bool(true))
+	one.Set("a", o)
+	if len(DeletePrivate(one, one).Keys()) != 0 {
+		t.Fatal("private retained")
 	}
 }

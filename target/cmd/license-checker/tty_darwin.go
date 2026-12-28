@@ -1,3 +1,5 @@
+//go:build darwin
+
 package main
 
 import (
@@ -6,7 +8,7 @@ import (
 )
 
 func isTTY(fd uintptr) bool {
-	var term syscall.Termios
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGETA), uintptr(unsafe.Pointer(&term)))
-	return errno == 0
+	var t syscall.Termios
+	_, _, err := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCGETA, uintptr(unsafe.Pointer(&t)))
+	return err == 0
 }

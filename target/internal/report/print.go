@@ -1,18 +1,11 @@
 package report
 
-import "strconv"
+import "theseus/license-checker/internal/jsvalue"
 
-func Print(value any, log func(string)) error {
-	if arr, ok := value.([]any); ok {
-		obj := &TreeObject{}
-		for i, v := range arr {
-			obj.Properties = append(obj.Properties, TreeProperty{strconv.Itoa(i), v})
-		}
-		value = obj
-	}
-	s, err := Tree(value)
-	if err != nil {
-		return err
+func Print(v jsvalue.Value, log func(string)) error {
+	s, e := AsTree(v)
+	if e != nil {
+		return e
 	}
 	log(s)
 	return nil

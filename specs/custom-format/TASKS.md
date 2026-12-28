@@ -1,108 +1,142 @@
-# Implementation Tasks: Custom Format Loading (F-003)
+# Implementation Tasks: Load a custom format
 
-**Date**: 2026-12-27 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
-**Scope**: Full. Existing `target/` contains partial later-stage code; reuse it rather than recreating packages. Test first; never execute the source.
+**Date**: 2026-12-28 | **Plan**: [PLAN.md](PLAN.md) | **Spec**: [SPEC.md](SPEC.md)
+**Scope**: Full F-002; historical record projection remains downstream.
 
 ## Task Summary
 
 | Metric | Count |
 |---|---:|
-| Total tasks | 11 |
+| Total tasks | 17 |
 | Phase 1 (Setup) | 0 |
 | Phase 2 (Foundation) | 0 |
-| Story phases | 9 |
-| Validation | 0 |
-| Polish / cross-cutting | 0 |
-| Executable wiring and behavior | 2 |
+| Story phases | 14 |
+| Validation | 1 |
+| Polish / cross-cutting | 2 |
 | Parallel opportunities | 2 |
-| MVP scope (P1 stories) | 5 |
+| MVP scope (P1 stories) | 9 |
 
-All checklist tasks have sequential IDs, exact paths, `Depends:`, concrete test cases and `Acceptance:`. Signatures below are decomposition targets; adapt names only to existing types without weakening contracts. Test cases reference SPEC source predicates before derived stronger examples. The legacy `customfmt.LoadFormat` accepts only objects and returns Go errors; the scan uses the newer loader instead. `Object.Set` treats `__proto__` specially; JSON object construction must instead create an own data property.
+Test first for each function. Dependencies on existing F-001 code refer to the current implementation, not a request to recreate it. The P1 parser prerequisites also support P2 and P3. Signatures below are implementation seams; keep `jsvalue.Value` as the boundary type.
 
 ## Phase 1 — Setup
 
-No tasks: the module and command already exist.
+No tasks: F-001 already created the module and shared packages.
 
 ## Phase 2 — Foundation
 
-No tasks: F-002 owns the shared packages; F-003 extensions are assigned to the stories below.
+No tasks: shared extensions are ordered within the story that first needs them.
 
-## Phase 3 — Story: Load a custom format (Priority: P1)
+## Phase 3 — Story: Load a custom layout (Priority: P1)
 
-- [x] T001 [US1] Extend `func (o *Object) DefineOwn(key string, v Value)` in `target/internal/jsvalue/object.go`, with tests in `target/internal/jsvalue/object_test.go`, for JSON data-property insertion without changing ordinary `Set`.
-  Depends: none; existing F-002 `Object`, `Get` and `OwnKeys`.
-  Test: define `a=1`, `b=2`, `a=3` → keys `["a","b"]`, values `3,2`; define `__proto__=4` → own keys `["__proto__"]`, `Get("__proto__")` → `4`; define keys `["10","2","a"]` → `["2","10","a"]`.
-  Acceptance: SPEC FR-002, FR-007; PLAN WP2; ordinary assignment retains existing prototype behavior.
+- [x] T001 [US1] Implement `func NewError(message string) Value` in `target/internal/jsvalue/error.go`, with distinct Error identity and non-enumerable message/stack, inherited name, and truthiness, reusing `Object`.
+  Depends: existing `target/internal/jsvalue/value.go` and `target/internal/jsvalue/object.go`
+  Test: `target/internal/jsvalue/error_test.go`: TC-007, `NewError("did not specify a path")` → truthy Error, name `Error`, message `did not specify a path`, enumerable keys `[]`, distinct from `{}`.
+  Acceptance: PLAN WP01; SPEC FR-002, FR-004.
 
-- [x] T002 [US1] Implement `func decodeNumber(s string) Value` in `target/internal/jsvalue/json.go`, with tests in `target/internal/jsvalue/json_test.go`.
-  Depends: none; existing `NewValue`.
-  Test: `"42"` → number `42`; `"9007199254740993"` → number `9007199254740992`; `"1e400"` → positive Infinity; `"-0"` → negative-zero number.
-  Acceptance: SPEC FR-002, FR-007; PLAN WP2 JS number semantics.
+- [x] T002 [US1] Implement `func NewSyntaxError(message string) Value` in `target/internal/jsvalue/error.go` preserving Error identity and SyntaxError name.
+  Depends: T001
+  Test: `target/internal/jsvalue/error_test.go`: `NewSyntaxError("Unexpected end of JSON input")` → truthy SyntaxError, exact message, enumerable keys `[]`.
+  Acceptance: PLAN WP01; SPEC Story 2 scenario 2.
 
-- [x] T003 [US1] Implement `func decodeToken(d *json.Decoder) (Value, error)` in `target/internal/jsvalue/json.go`, with tests in `target/internal/jsvalue/json_test.go`; its private single-use recursive helpers belong here.
-  Depends: T001, T002.
-  Test: TC-002 correct fixture bytes at SPEC § Exact source fixture bytes → ordered keys `["name","version","description","licenses","licenseFile","licenseText","licenseModified"]`, respective values `["","","","","none","none","no"]`; `{"a":1,"b":2,"a":3}` → `{a:3,b:2}`; `["x",false,null]` → array with those values.
-  Acceptance: SPEC FR-002, FR-007; PLAN WP2; preserve nested object ordering and all roots.
+- [x] T003 [US1] Implement `func (OS) ReadFile(path string) ([]byte, error)` in `target/internal/localfs/os.go`, preserving the underlying operation, path and cause.
+  Depends: existing `target/internal/localfs/os.go`
+  Test: `target/internal/localfs/os_test.go`: temporary file containing `false` → bytes `false`, nil error; missing `missing.json` → nil bytes and `*os.PathError` with Op `open` and that path.
+  Acceptance: PLAN WP01; SPEC FR-003–004.
 
-- [x] T004 [US1] Implement `func New(readFile ReadFile) *Loader` in `target/internal/customfmt/load.go`, with tests in `target/internal/customfmt/load_test.go`, retaining the injected function without performing I/O.
-  Depends: none.
-  Test: `New(reader)` → non-nil loader and reader call count `0`; subsequent loader calls use that same reader.
-  Acceptance: PLAN WP3; architecture §3 injection and synchronous I/O.
+- [x] T004 [US1] Implement `func JSONSyntaxError(input []byte, offset int) Value` in `target/internal/jsvalue/json.go` for the specified legacy diagnostic baseline, counting UTF-16 offsets.
+  Depends: T002
+  Test: `target/internal/jsvalue/json_test.go`: TC-005 exact SPEC bytes at offset 16 → SyntaxError `Unexpected token ' in JSON at position 16`, keys `[]`; `{` at end → `Unexpected end of JSON input`, keys `[]`.
+  Acceptance: PLAN WP02; SPEC error fixtures and TC-005.
 
-## Phase 4 — Story: Preserve failures and JSON values (Priority: P2)
+- [x] T005 [US1] Implement `func JSONTokens(input []byte) (tokens []JSONToken, syntax Value)` in `target/internal/jsvalue/json.go` using ordered lexical decoding, JS UTF-8/number/string semantics and complete-document validation.
+  Depends: T004
+  Test: `target/internal/jsvalue/json_test.go`: `["x",42,false,null]` → ordered array delimiters and scalar tokens `"x"`, `42`, `false`, `null`, no syntax error; `{} {}` → syntax Error, not two documents; TC-005 bytes → SyntaxError `Unexpected token ' in JSON at position 16`.
+  Acceptance: PLAN WP02; SPEC FR-003–005.
 
-- [x] T005 [US2] Implement `func NewErrorValue(kind, message string) Value` in `target/internal/jsvalue/error.go`, with tests in `target/internal/jsvalue/error_test.go`; represent native error metadata on the same reference-identity value using existing object access.
-  Depends: none; existing `NewValue`, `Truthy`, `Get`, `Set`, `OwnKeys`.
-  Test: TC-005 `NewErrorValue("Error","did not specify a path")` → truthy Error, message exactly `"did not specify a path"`, enumerable keys `[]`; two calls → distinct identity; `NewErrorValue("SyntaxError","x")` → kind `SyntaxError`, message `"x"`, keys `[]`.
-  Acceptance: SPEC FR-001, FR-003, FR-008; PLAN WP1; message and stack not injected as enumerable defaults.
+- [x] T006 [US1] Implement `func parseJSONValue(tokens []JSONToken, pos *int) Value` in `target/internal/jsvalue/json.go`, recursively constructing ordered objects and arrays with existing `Object.Set`.
+  Depends: T005
+  Test: `target/internal/jsvalue/json_test.go`: tokens for `{"z":1,"2":"two","1":"one","a":false,"z":3}` → keys `["1","2","z","a"]`, values `["one","two",3,false]`; tokens for `["x","y"]` → array `["x","y"]`.
+  Acceptance: PLAN WP03; SPEC FR-005 and Story 3 scenario 2.
 
-- [x] T006 [US2] Extend `func MapReadError(path string, err error) Value` in `target/internal/jsvalue/error.go`, with tests in `target/internal/jsvalue/error_test.go`, using `errors.Is`/`errors.As` to preserve numeric errno and the complete available symbolic POSIX errno mapping on the target Darwin profile, not a selected-code whitelist.
-  Depends: T005.
-  Test: TC-004 `path="./NotExitingFile.json"`, `&os.PathError{Op:"open",Path:"./NotExitingFile.json",Err:syscall.ENOENT}` → truthy Error with `code:"ENOENT"`, `syscall:"open"`, `path:"./NotExitingFile.json"`, numeric `errno:-2` on Darwin; wrapped same error → same metadata; permission-denied path → Error with `code:"EACCES"` and supplied path; Darwin `&os.PathError{Op:"open",Path:"long",Err:syscall.ENAMETOOLONG}` → enumerable `code:"ENAMETOOLONG"`, `syscall:"open"`, `path:"long"`, `errno:-63`; wrapped same error → same metadata. Create `loop` as a symlink to itself in `t.TempDir`, invoke `os.ReadFile(loop)` and map its error → enumerable `code:"ELOOP"`, `syscall:"open"`, `path:loop`, `errno:-62` on Darwin; stdout/stderr remain empty. A table over all symbolic errno values available to the target verifies each maps to its matching symbolic code and native numeric errno rather than dropping unlisted codes.
-  Acceptance: SPEC FR-003, FR-008 and TC-004; PLAN WP1; preserve available native error metadata for downstream enumeration, including real symlink failures; do not print Go wrapping prefixes or invent pinned runtime message text.
+- [x] T007 [US1] Implement `func ParseJSON(input []byte) Value` in `target/internal/jsvalue/json.go`, returning syntax errors as values.
+  Depends: T005, T006
+  Test: `target/internal/jsvalue/json_test.go`: TC-004 exact JSON → `licenseModified="no"` and `licenseText="none"`; `null` → null; `false` → false; `"ab"` → `ab`; `42` → number 42; `{` → SyntaxError `Unexpected end of JSON input`.
+  Acceptance: PLAN WP03; SPEC FR-003–005, TC-004–005.
 
-- [x] T007 [US2] Implement `func DecodeJSONValue(data []byte) Value` in `target/internal/jsvalue/json.go`, with tests in `target/internal/jsvalue/json_test.go`; use the ordered token decoder and return SyntaxError as data.
-  Depends: T003, T005.
-  Test: TC-002 exact 143-byte fixture → ordered seven-field value from T003; TC-003 exact 116-byte broken fixture → SyntaxError, first invalid single quote offset `16`; `false` → false; `42` → 42; `null` → null; `{"a":1} x` → SyntaxError; `EF BB BF` followed by the exact TC-002 bytes → SyntaxError for leading U+FEFF, not the object; canonical bytes without BOM → the seven-field object.
-  Acceptance: SPEC FR-002, FR-007–008 and Native-JSON profile; PLAN WP2; require complete input, no BOM strip, no output or exit.
+- [x] T008 [US1] Implement `func ReadErrorValue(err error, path string) jsvalue.Value` in `target/internal/layout/loader.go`, adapting filesystem failures without manifest-parser properties.
+  Depends: T001, T003
+  Test: `target/internal/layout/loader_test.go`: injected open ENOENT at `/audit/layout.json` → message `ENOENT: no such file or directory, open '/audit/layout.json'`, ordered pairs `[["errno",-2],["code","ENOENT"],["syscall","open"],["path","/audit/layout.json"]]`; injected EACCES → `EACCES: permission denied, open '/audit/layout.json'`, same ordered keys and errno -13; EPERM stays distinct.
+  Acceptance: PLAN WP04; SPEC FR-004 and error fixtures; POSIX values are selected uncertain baselines.
 
-- [x] T008 [US2] Implement `func (l *Loader) ParseJSON(path jsvalue.Value) jsvalue.Value` in `target/internal/customfmt/load.go`, with tests in `target/internal/customfmt/load_test.go`.
-  Depends: T004, T006, T007.
-  Test: TC-002 exact correct bytes → `licenseModified:"no"` and truthy `licenseText:"none"`; TC-003 broken bytes → Error of kind SyntaxError; TC-004 missing `./NotExitingFile.json` → Error `code:"ENOENT"`; TC-005 null → fresh Error `"did not specify a path"` and reader calls `0`; direct `""` → reader receives `""`; reader returns four-field SPEC fixture → exact ordered object; `["x",false]`, `42`, `"x"`, `false`, `null` → unchanged matching roots; two invalid-argument calls → distinct errors; all calls stdout/stderr `""`.
-  Acceptance: SPEC US2 scenarios 1–7, FR-001–003, FR-005; PLAN WP3; no throw, print, exit or fallback.
+## Phase 4 — Story: Preserve load failures as data (Priority: P2)
 
-## Phase 4b — Story: Load a custom format, selection (Priority: P1)
+- [x] T009 [US2] Implement `func (l Loader) ParseJSON(path jsvalue.Value) jsvalue.Value` in `target/internal/layout/loader.go`, with `Loader` containing injected `ReadFile func(string) ([]byte,error)`.
+  Depends: T003, T007, T008
+  Test: `target/internal/layout/loader_test.go`: TC-004 exact fixture → `licenseModified="no"`, `licenseText="none"`; TC-005 exact bytes → SyntaxError `Unexpected token ' in JSON at position 16`, keys `[]`; TC-006 missing `./NotExitingFile.json` → Error code `ENOENT`; TC-007 null → Error `did not specify a path`, keys `[]`; direct `""` invokes reader with `""` and returns its Error; file `{` → SyntaxError `Unexpected end of JSON input`.
+  Acceptance: PLAN WP04; SPEC FR-002–004 and TC-004–007.
 
-- [x] T009 [US1] Implement `func (l *Loader) SelectFormat(options *jsvalue.Object) (jsvalue.Value, bool)` in `target/internal/customfmt/load.go`, with tests in `target/internal/customfmt/load_test.go`; return selected property and its presence, preserving object identity.
-  Depends: T008; existing `Truthy`, `Get`, `Set`.
-  Test: TC-001 initialization portion: path to SPEC four-field fixture plus `{audit:"old"}` → `{description:"n/a",audit:"unset",licenseModified:"no",publisher:false}` in that order, same value in options and return; empty path plus `{audit:"old"}` → unchanged, reader calls `0`; absent path and format → `(undefined,false)` and no read; truthy path containing `null` → `(null,true)`.
-  Acceptance: SPEC US1 scenarios 1–3, FR-004; PLAN WP4; no callback error or copy.
+- [x] T010 [US2] Implement `func (l Loader) Apply(path, existing jsvalue.Value) jsvalue.Value` in `target/internal/layout/loader.go`, replacing only for truthy path and retaining value identity otherwise.
+  Depends: T009, existing `jsvalue.Truthy`
+  Test: `target/internal/layout/loader_test.go`: empty path plus object `{"name":"old"}` → same object identity and zero reads; absent path plus undefined → undefined and zero reads; `/audit/missing.json` plus old object → ENOENT Error as data; path whose file is `null` → null.
+  Acceptance: PLAN WP05; SPEC FR-001, FR-006 and Story 2.
 
-## Phase 5 — Validation
+## Phase 5 — Story: Preserve non-object JSON (Priority: P3)
 
-Unit and command checks are attached to their functions. `go test ./...` and binary checks are included in the last task.
+- [x] T011 [US3] Extend `func (l Loader) Apply(path, existing jsvalue.Value) jsvalue.Value` in `target/internal/layout/loader.go` with its independent recording-consumer boundary tests, retaining the already implemented behavior.
+  Depends: T010
+  Test: `target/internal/layout/loader_test.go`: FR-006 input records `[{"name":"demo","version":"1.0.0","license":"MIT"},{"name":"abbrev","version":"1.0.9","license":"ISC","description":"Like ruby's abbrev module, but in js"}]` and file `{"name":"<<Default Name>>","description":"<<Default Description>>","pewpew":"<<Should Never be set>>"}` → consumer sees those records unchanged and schema keys `["name","description","pewpew"]` with exact values; files `null`, `["x","y"]`, `"ab"`, `42` → null, array `["x","y"]`, string `ab`, number 42.
+  Acceptance: PLAN WP05; SPEC FR-005–006; TC-001–003 boundary contribution only.
 
-## Phase 6 — Polish & Cross-Cutting
+## Phase 6 — Story: Load a custom layout — gate repair (Priority: P1)
 
-No independent documentation or cleanup tasks.
+- [x] T012 [US1] Repair `func JSONTokens(input []byte) ([]JSONToken, Value)` in `target/internal/jsvalue/json.go` so valid deeply nested JSON is not rejected by Go's 10,000-level `encoding/json` validation limit, while retaining full-document syntax validation.
+  Depends: T005, T006, T007
+  Test: `target/internal/jsvalue/json_test.go`: 10,001 `[` bytes followed by `0` and 10,001 `]` bytes → 20,003 ordered tokens, undefined syntax error; `ParseJSON` of the same input → 10,001 nested one-element arrays terminating in number 0; the same input missing its last `]` → SyntaxError, not a successful value.
+  Acceptance: PLAN WP02–03; SPEC FR-003 and FR-005 require valid arbitrary JSON to survive without schema rejection.
 
-## Phase 7 — Executable wiring and behavior
+## Phase 7 — Story: Preserve load failures as data — gate repair (Priority: P2)
 
-- [x] T010 Implement `func loadFormat(options *jsvalue.Object, readFile customfmt.ReadFile) (jsvalue.Value, bool)` in `target/cmd/license-checker/main.go`, replacing the object-only `LoadFormat` branch in `target/cmd/license-checker/normal.go` at the actual initialization point; tests in `target/cmd/license-checker/normal_test.go` must exercise the same stage called by `runNormal`.
-  Depends: T009, T008; existing F-002 `parseInvocation` and F-001 `earlyExit`; existing `runNormal`, records and graph consumers.
-  Test: TC-001 initialization with real four-field fixture and prior `{audit:"old"}` → options and returned selected value exactly `{description:"n/a",audit:"unset",licenseModified:"no",publisher:false}` with matching reference, stdout/stderr `""`; missing path → `ENOENT` Error stored as data, not callback error or immediate loader diagnostic; help with custom path → no format read; selected `null` → actual null, not old object.
-  Acceptance: SPEC FR-004–005, US1 scenario 2; PLAN WP5; load after preflight insertion point and before graph read, preserve actual value for consumers rather than coercing it to an object.
+- [x] T013 [US2] Repair `func ReadErrorValue(err error, path string) jsvalue.Value` in `target/internal/layout/loader.go` to preserve an EISDIR read failure instead of converting it to UNKNOWN.
+  Depends: T003, T008, T009
+  Test: `target/internal/layout/loader_test.go`: a real temporary directory passed through `Loader{ReadFile: (localfs.OS{}).ReadFile}.ParseJSON` → truthy Error with `code="EISDIR"`, `syscall="read"`, not `code="UNKNOWN"` and no thrown or scan error; injected `*os.PathError{Op:"read",Path:"/audit/layout.json",Err:syscall.EISDIR}` → Error with `code="EISDIR"` and `syscall="read"`.
+  Acceptance: PLAN WP01 and WP04; SPEC FR-004 preserves actual file-read errors as data.
 
-- [x] T011 Add `func TestCustomFormatExecutable(t *testing.T)` in `target/cmd/license-checker/realistic_test.go` to build the actual `target/cmd/license-checker` executable and run complete-stream/status checks using real temporary input files.
-  Depends: T010; existing F-001 help output and F-005/F-006 scan/record consumers.
-  Test: create the complete real `/scan` fixture from `specs/ANALYSIS.md` § Realistic fixture under `t.TempDir`, including implied directories, `theta/LICENSE` directory and all file bytes, replacing `format.json` with `null\n`; execute `--start <fixture> --json --no-color --customPath <fixture>/format.json` under the SPEC modern-V8 diagnostic profile → stdout `""`, stderr exactly `"TypeError: Cannot read properties of null (reading 'repository')\n"` excluding runtime-owned stack/excerpts/banner, exit `1`; also write the SPEC four-field format file and run `--help --customPath <file>` → stdout `""`, stderr exactly existing F-001 `helpText`, exit `0`; run `cd target && go test ./...` → exit `0`.
-  Acceptance: SPEC US2 scenario 8 and controlled null-root example; PLAN WP5; architecture §5 actual executable, no simulated output and no source execution.
+## Phase 8 — Validation
+
+- [x] T014 Add `func TestLoaderDeniedOpen(t *testing.T)` in `target/internal/layout/loader_test.go` to exercise a real denied read as an unprivileged process, independently of injected errors.
+  Depends: T003, T008, T009
+  Test: `target/internal/layout/loader_test.go`: unprivileged read of a temporary file with mode `000` → Error message `EACCES: permission denied, open '<path>'` and ordered pairs `[["errno",-13],["code","EACCES"],["syscall","open"],["path","<path>"]]`, substituting the exact temporary path; if the execution environment cannot run an unprivileged reader, explicitly skip and record that verification limitation rather than treating an injected failure as evidence.
+  Acceptance: PLAN validation gates; SPEC Story 2 scenario 4 and error fixtures, selected POSIX baseline.
+
+## Phase 9 — Story: Preserve load failures as data — ENOTDIR gate repair (Priority: P2)
+
+- [x] T015 [US2] Repair `func ReadErrorValue(err error, path string) jsvalue.Value` in `target/internal/layout/loader.go` to preserve ENOTDIR and its POSIX compatibility errno rather than mapping it to UNKNOWN.
+  Depends: T003, T008, T009, T013
+  Test: `target/internal/layout/loader_test.go`: create a regular temporary file `<dir>/file`, then load `<dir>/file/child` using `Loader{ReadFile: (localfs.OS{}).ReadFile}` → truthy Error with ordered enumerable pairs `[["errno",-20],["code","ENOTDIR"],["syscall","open"],["path","<dir>/file/child"]]`, substituting the real absolute temporary path; error is returned as data.
+  Acceptance: PLAN WP01 and WP04; SPEC FR-004 preserves file-read errors and their enumerable properties.
+
+## Phase 10 — Polish & Cross-Cutting
+
+- [x] T016 Wire and verify `func run(inv cli.Invocation, stdout, stderr io.Writer) cli.Result` in `target/cmd/license-checker/main.go` to call real `layout.Loader.Apply` once after dispatch on normal scans, exposing the actual typed layout at the command handoff; preserve early dispatch and add no fake scan or output.
+  Depends: T010, T011, T012, T013, T014, T015, existing `cli.Parse`, `cli.Dispatch`, `cli.CustomPath`, `cli.CustomFormat`
+  Test: `target/cmd/license-checker/main_test.go`: realistic file `{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}` and `--customPath` → boundary keys `["name","description","licenseModified","path","licenseText","copyright"]`, values `["none","n/a","no",false,"none","none"]`, stdout `""`, stderr `""`, status 0; `-h` with a custom path → no layout read and F-001 exact help stderr, stdout `""`, status 0.
+  Acceptance: PLAN WP06; SPEC FR-001, FR-006 and realistic intermediate output; architecture composition order.
+
+- [x] T017 Verify `func TestExecutableCustomLayout(t *testing.T)` in `target/cmd/license-checker/main_test.go` builds and executes the real binary against temporary input files, and run `go test ./...`, `go test -race ./...`, and `go build ./cmd/license-checker` from `target/`.
+  Depends: T016
+  Test: `target/cmd/license-checker/main_test.go`: real file containing exactly `{"name":"none","description":"n/a","licenseModified":"no","path":false,"licenseText":"none","copyright":"none"}` with `--customPath <absolute-file>` → complete stdout `""`, stderr `""`, exit 0; `-vh --failOn MIT --onlyAllow ISC` → stdout `""`, exact F-001 worked help stderr from `specs/cli-invocation/SPEC.md`, exit 0.
+  Acceptance: PLAN WP06 and validation gates; SPEC output contract. No F-002 report or error exit example exists to fabricate.
 
 ## Implementation Strategy
 
-- **Recommended start**: T001, T002, T004 and T005 can start independently; preserve the task dependency notes.
-- **Risk areas**: `JSON.parse` object `__proto__`, numeric overflow, error-as-data identity and filesystem error metadata. Existing downstream projection remains partial; see `BUILD.md` residual risks.
-- **Integration status**: `BUILD.md` records that T009–T011 now pass the selected value through the real command and verify the realistic null-root executable example. Full historical TC-001 still lacks a fixed runner and graph; preserve its original predicates at the controlled boundary rather than inventing historical output.
-- **Per-story tasks**: US1 5 (T001–T004, T009); US2 4 (T005–T008). Wiring and executable: 2 (T010–T011).
-- **MVP**: T001–T004 and T009 plus their required error/decoder prerequisites T005–T008, then wiring T010; it is not an end-to-end scan claim.
-- **Handoff**: complete reopened T006 and its test, rerun affected tests and executable validation, and update Builder-owned `BUILD.md` evidence.
+- **Recommended start**: T001 and T003 can proceed independently; T004 follows T002.
+- **Critical path**: Error and JSON compatibility precede loading and command composition; see each task's Depends note.
+- **Risk areas**: historical V8 diagnostic wording and POSIX errno baselines are explicitly uncertain; preserve the selected examples without presenting them as host-native facts. Complete JSON semantics and actual permission verification need particular care.
+- **Deferred integration**: TC-001–003 historical record assertions require F-004 and the unreconstructed historical installation fixture; T011 tests only the specified independent boundary.
+- **Format validation**: all 17 task lines have sequential IDs, exact paths, Depends, Test with concrete cases, and Acceptance; story tasks carry matching labels. T012, T013 and T015 are gate repairs mapped to their respective stories.
+- **Unresolved items**: none requiring clarification; the historical fixture and downstream assertions are deferred as stated in PLAN.
+- **Handoff checklist**:
+  - [x] All P1 story tasks complete
+  - [x] Validation tests pass
+  - [x] BUILD.md evidence artifact started
+  - [x] No unresolved NEEDS CLARIFICATION items
