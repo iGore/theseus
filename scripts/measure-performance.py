@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Compare run time, CPU time, memory and output stability of the original and the Go target.
 
-Installs three public projects at a pinned tag into <workdir> (several GB, no
+Installs seven public projects at a pinned version into <workdir> (about 10 GB, no
 install scripts run) and measures both programs in turn on them and on source/.
 Needs node, npm, go and an installed source/node_modules (see CGC.md).
+If GitHub limits the downloads (HTTP 429), run it again later; installed projects are kept.
 
 Usage: python3 scripts/measure-performance.py <workdir>
 """
@@ -19,22 +20,26 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# name: (repository, tag, folder with package-lock.json)
+# name: (repository, tag or commit, folder with package-lock.json)
 PROJECTS = {
-    "pdf.js": ("mozilla/pdf.js", "v6.5.438", "."),
-    "gutenberg": ("WordPress/gutenberg", "v24.7.0", "."),
-    "superset": ("apache/superset", "6.0.0", "superset-frontend"),
+    "pdf.js": ("mozilla/pdf.js", "refs/tags/v6.5.438", "."),
+    "jitsi-meet": ("jitsi/jitsi-meet", "refs/tags/stable/jitsi-meet_11653", "."),
+    "aws-toolkit": ("aws/aws-toolkit-vscode", "refs/tags/toolkit/v4.23.0", "."),
+    "wordpress": ("WordPress/wordpress-develop", "refs/tags/6.9.0", "."),
+    "spartacus": ("SAP/spartacus", "2db8cb96f5361cb59c2d95ef80438df4630344f9", "."),
+    "gutenberg": ("WordPress/gutenberg", "refs/tags/v24.7.0", "."),
+    "superset": ("apache/superset", "refs/tags/6.0.0", "superset-frontend"),
 }
 WARMUP, RUNS, STABILITY_RUNS = 3, 30, 10
 
 
-def install(workdir, name, repository, tag, folder):
+def install(workdir, name, repository, version, folder):
     """Download one project and install its locked dependencies; return its folder."""
-    target = workdir / f"{name}-{tag}"
+    target = workdir / name
     if (target / "installed").exists():
         return target / folder
     archive = workdir / f"{name}.tgz"
-    urllib.request.urlretrieve(f"https://codeload.github.com/{repository}/tar.gz/refs/tags/{tag}", archive)
+    urllib.request.urlretrieve(f"https://codeload.github.com/{repository}/tar.gz/{version}", archive)
     with tarfile.open(archive) as tar:
         tar.extractall(workdir, filter="data")
         (workdir / tar.getnames()[0].split("/")[0]).rename(target)

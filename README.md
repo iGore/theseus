@@ -26,7 +26,7 @@ python3 scripts/measure-source-usage.py
 ```
 
 Compare run time, memory and output stability of the original and the Go target on
-three large public projects (downloads several GB into the given folder):
+seven large public projects (downloads about 10 GB into the given folder):
 
 ```bash
 python3 scripts/measure-performance.py /tmp/license-checker-performance
