@@ -18,6 +18,13 @@ Check the saved reference's integrity without running either application:
 python3 scripts/record-reference.py verify --output reference
 ```
 
+Measure how much of the original and its libraries the reference cases execute
+(runs the original in a temporary copy, needs `source/node_modules`):
+
+```bash
+python3 scripts/measure-source-usage.py
+```
+
 ## MCP Setup
 
 The repo uses one MCP across Codex and OpenCode:
