@@ -25,6 +25,13 @@ Measure how much of the original and its libraries the reference cases execute
 python3 scripts/measure-source-usage.py
 ```
 
+Compare run time, memory and output stability of the original and the Go target on
+three large public projects (downloads several GB into the given folder):
+
+```bash
+python3 scripts/measure-performance.py /tmp/license-checker-performance
+```
+
 ## MCP Setup
 
 The repo uses one MCP across Codex and OpenCode:
